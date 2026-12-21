@@ -142,7 +142,9 @@ class V2PipeCrossBracket(ad.CompositeShape):
             side2_cage.solid('side2').at('base', pre=ad.rotZ(self.cross_angle)),
             'bracket', 'top')
         
-        maker.add_at(pad.solid('pad').at('base'), 
+        # Keep the placement anchor when there is no material between the pipes.
+        pad_mode = pad.cage if self.mid_padding == 0 else pad.solid
+        maker.add_at(pad_mode('pad').at('base'),
                      'side1', 'top',
                       post=ad.translate([0, 0, self.mid_padding]))
         

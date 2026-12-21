@@ -117,7 +117,10 @@ class CountersunkScrew(ad.CompositeShape):
             r_base=tap_shaft_dia / 2,
             r_top=tap_shaft_dia / 2)
         
-        tap_shaft_shape = self.shaft_cage_of_node(tap_shaft_shape, cage_name='tap_shaft')
+        # A fully through-drilled screw still needs its tap anchor, but has no tap solid.
+        tap_shaft_shape = self.shaft_cage_of_node(
+            tap_shaft_shape, cage_name='tap_shaft',
+            hide_cage=taper_y == 0 or self.shaft_hide_cage)
 
         maker.add_at(tap_shaft_shape.at('base'), 'base')
         

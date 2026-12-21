@@ -43,8 +43,9 @@ class Test(unittest.TestCase):
             
             return y
         
-        guess0 = 2
-        guess1 = 4
+        # Bracket the positive root without crossing a pole of tan.
+        guess0 = 1.0
+        guess1 = 1.2
         print(f"func({guess0})={func(guess0)}")
         print(f"func({guess1})={func(guess1)}")
 
@@ -54,7 +55,7 @@ class Test(unittest.TestCase):
             max_iteration=70, 
             provide_details=True)
         
-        print("2*x - math.tan(x)root=", root, stats)
+        self.assertAlmostEqual(root, 1.1655611852072113)
         
         
 

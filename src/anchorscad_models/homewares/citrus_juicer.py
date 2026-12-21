@@ -241,7 +241,7 @@ class CitrusJuicer(ad.CompositeShape):
     
     # Computed dimensions
     _total_height: float = ad.dtfield(
-        self_default=lambda s: s.base_h + s.wall_thickness + s.bowl_depth + s.reamer_h,
+        self_default=lambda s: s.base_h + max(s.bowl_h, s.wall_thickness + s.h),
         init=False,
         doc="Total height of the juicer"
     )
@@ -271,73 +271,29 @@ class CitrusJuicer(ad.CompositeShape):
         base = self.base_node()
         maker = base.solid('base').at('centre')
         
-        # Add bowl walls (connected to base)
-        bowl_outer_radius = self.bowl_r + self.wall_thickness
-        
-        # Outer bowl structure using shape node
-        outer_bowl = self.bowl_node()
-        
-        bowl_maker = outer_bowl.solid('bowl_walls').at(
-            'base',
-            post=ad.translate([0, 0, self.base_h])
-        )
-        maker.add(bowl_maker)
-        
-        # Add reamer using ReamerOnly shape node
-        reamer = self.reamer_only_node()
-        reamer_maker = reamer.solid('reamer').at('base', 1)
-        
-        # Position reamer at cavity centre using proper anchoring
-        maker.add_at(reamer_maker, 'bowl_cavity', 'centre')
-        
-        # Add integrated spout (connected to bowl rim)
-        self._add_integrated_spout(maker, bowl_outer_radius)
-        
-        # Cut out bowl cavity (after all solid parts are added)
-        self._cut_bowl_cavity(maker)
-        
-        return maker
-    
-    def _add_integrated_spout(self, maker: ad.Maker, bowl_outer_radius: float):
-        """Add spout that's properly integrated with the bowl."""
-        
-        # Spout positioned at bowl rim level
-        spout_z = self.base_h + self.wall_thickness + self.bowl_depth
-        
-        # Main spout body using shape node
-        spout = self.spout_node()
-        
-        spout_maker = spout.solid('spout').at(
-            'face_centre', 'left',
-            post=ad.translate([bowl_outer_radius, 0, spout_z - self.wall_thickness])
-        )
-        maker.add(spout_maker)
-    
-    def _cut_bowl_cavity(self, maker: ad.Maker):
-        """Cut the bowl cavity after all solid parts are integrated."""
-        
-        # Bowl cavity - positioned to leave walls intact using shape node
-        cavity = self.cavity_node()
-        
-        cavity_maker = cavity.hole('bowl_cavity').at(
-            'base',
-            post=ad.translate([0, 0, self.base_h + self.wall_thickness])
-        )
-        maker.add(cavity_maker)
-        
-        # Cut spout channel using shape node
-        spout_z = self.base_h + self.wall_thickness + self.bowl_depth
-        bowl_outer_radius = self.bowl_r + self.wall_thickness
-        
-        # Channel from bowl edge to spout end
-        channel = self.channel_node()
-        
-        channel_maker = channel.hole('spout_channel').at(
-            'face_centre', 'left',
-            post=ad.translate([bowl_outer_radius - 5, 0, spout_z - 0.5])
-        )
-        maker.add(channel_maker)
-    
+        # All heights are relative to the centre of the base.
+        base_top = self.base_h / 2
+        floor = base_top + self.wall_thickness
+        rim = base_top + self.bowl_h
+        bowl = self.bowl_node(r=self.bowl_r + self.wall_thickness)
+        maker.add_at(bowl.solid('bowl_walls').at('centre'), 'centre',
+                     post=ad.tranZ(base_top + self.bowl_h / 2))
+
+        # Start the spout inside the wall and cut an open channel through the rim.
+        x = self.bowl_r + self.spout_size[0] / 2
+        maker.add_at(self.spout_node().solid('spout').at('centre'), 'centre',
+                     post=ad.translate([x, 0, rim - self.spout_size[2] / 2]))
+        maker.add_at(self.cavity_node().hole('bowl_cavity').at('centre'), 'centre',
+                     post=ad.tranZ(floor + self.cavity_h / 2))
+        maker.add_at(self.channel_node().hole('spout_channel').at('centre'), 'centre',
+                     post=ad.translate([x, 0, rim - self.channel_size[2] / 2 + 0.5]))
+
+        # Resolve the cavity before adding the reamer so it cannot cut the reamer away.
+        body = maker.solid('bowl').at('centre')
+        reamer = self.reamer_only_node().solid('reamer').at('base', 1)
+        body.add_at(reamer, 'centre', post=ad.tranZ(floor))
+        return body
+
 
 # Standard AnchorSCAD boilerplate
 MAIN_DEFAULT = ad.ModuleDefault(all=True)

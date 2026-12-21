@@ -4,6 +4,7 @@ Created on 31 Dec 2021
 @author: gianni
 '''
 import unittest
+from unittest.mock import patch
 
 from anchorscad.graph_model import DirectedGraph
 import pathlib as pl
@@ -11,6 +12,7 @@ import pathlib as pl
 
 class Test(unittest.TestCase):
 
+    @patch("anchorscad.graph_model._num", 0)
     def setUp(self):
         
         dg = DirectedGraph()
@@ -40,7 +42,7 @@ class Test(unittest.TestCase):
 
     def test_simple_graph(self):
         
-        self.assertEquals(self.dg.dump('foo'), 
+        self.assertEqual(self.dg.dump('foo'),
                 'digraph foo {\n'
                 '    a_1 [label="a"];\n'
                 '    b_2 [label="b"];\n'

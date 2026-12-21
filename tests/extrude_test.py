@@ -7,7 +7,7 @@ Created on 8 Jan 2021
 from anchorscad.extrude_flex import make_offset_polygon2d, PathOffsetMaker
 import anchorscad.svg_renderer as sr
 import numpy as np
-from test_tools import iterable_assert
+from anchorscad_lib.test_tools import iterable_assert
 from anchorscad.renderer import render
 import anchorscad_lib.linear as l
 import anchorscad.extrude as extrude
@@ -141,7 +141,7 @@ class ExtrudeTest(TestCase):
 
         builder.move([0, 0], 'start'
                      ).line([1, 0], 'line'
-                            ).spline([[2.5, 4], [3, 3]], 'curve', cv_len=(0.5,), degrees=(90,))
+                            ).spline([[2.5, 4], [3, 3]], 'curve', cv_len=(0.5,), angle=(90,))
 
         path = builder.build()
         points = path.points(TestMetaData())
@@ -171,7 +171,7 @@ class ExtrudeTest(TestCase):
         builder = extrude.PathBuilder()
         builder.move([0, 0], 'start'
                      ).line([1, 0], 'line'
-                            ).spline([[2.5, 4], [3, 3]], 'curve', cv_len=(0.5,), degrees=(None, -90))
+                            ).spline([[2.5, 4], [3, 3]], 'curve', cv_len=(0.5,), angle=(None, -90))
 
         path = builder.build()
 
@@ -256,7 +256,7 @@ class ExtrudeTest(TestCase):
             .move([0, 0])
             .line([100 * scale, 0], 'linear')
             .spline([[150 * scale, 100 * scale], [20 * scale, 100 * scale]],
-                    name='curve', cv_len=(0.5, 0.4), degrees=(90,), rel_len=0.8)
+                    name='curve', cv_len=(0.5, 0.4), angle=(90,), rel_len=0.8)
             .line([0, 100 * scale], 'linear2')
             .line([0, 0], 'linear3')
             .build(),
@@ -272,7 +272,7 @@ class ExtrudeTest(TestCase):
             .move([0, 0])
             .line([100 * scale, 0], 'linear')
             .spline([[0,  100 * scale], [0, 100 * scale]],
-                    name='curve', cv_len=(0.5, 0.4), degrees=(100,), rel_len=0.8)
+                    name='curve', cv_len=(0.5, 0.4), angle=(100,), rel_len=0.8)
             .line([0, 1 * scale], 'linear2')
             .line([0, 0], 'linear3')
             .build(),
@@ -320,7 +320,7 @@ class ExtrudeTest(TestCase):
             .move([0, 0])
             .line([100 * scale, 0], 'linear')
             .arc_tangent_point([20 * scale, 100 * scale],
-                               name='arc', degrees=90)
+                               name='arc', angle=90)
             .line([0, 100 * scale], 'linear2')
             .line([0, 0], 'linear3')
             .build(),
@@ -345,11 +345,11 @@ class ExtrudeTest(TestCase):
             .move([0, 0])
             .line([100 * scale, 0], 'linear')
             .arc_tangent_point([20 * scale, 100 * scale],
-                               name='arc', degrees=90)
+                               name='arc', angle=90)
             .line([0, 100 * scale], 'linear2')
             .line([0, 0], 'linear3')
             .build(),
-            degrees=90
+            angle=90
         )
 
     def testArcArcExtrudeTestObject(self):
@@ -367,7 +367,7 @@ class ExtrudeTest(TestCase):
         path = (extrude.PathBuilder()
                 .move([0, 0])
                 .line([100 * SCALE, 0], 'linear')
-                .arc_tangent_point([0 * SCALE, 100 * SCALE], name='curve', degrees=90)
+                .arc_tangent_point([0 * SCALE, 100 * SCALE], name='curve', angle=90)
                 .line([0, 100 * SCALE], 'linear2')
                 .line([0, 0], 'linear3')
                 .build())
@@ -399,8 +399,8 @@ class ExtrudeTest(TestCase):
         path = (extrude.PathBuilder()
                 .move([0, 0])
                 .line([0, -r_sphere], 'edge1')
-                .arc_tangent_point(p1, degrees=90, name='sphere')
-                .arc_tangent_point(p2, degrees=0, name='bevel')
+                .arc_tangent_point(p1, angle=90, name='sphere')
+                .arc_tangent_point(p2, angle=0, name='bevel')
                 .line([0, 0], 'edge2')
                 .build())
 
@@ -435,7 +435,7 @@ class ExtrudeTest(TestCase):
         path = (extrude.PathBuilder()
                 .move([0, 0])
                 .line([0, -r_bevel], 'edge1')
-                .arc_tangent_point([r_bevel, 0], degrees=180, name='bevel')
+                .arc_tangent_point([r_bevel, 0], angle=180, name='bevel')
                 .line([0, 0], 'edge2')
                 .build())
 
@@ -460,7 +460,7 @@ class ExtrudeTest(TestCase):
         path = (extrude.PathBuilder()
                 .move([0, 0])
                 .line([0, r], 'edge1')
-                .arc_tangent_point([0, -r], degrees=-90, name='arc')
+                .arc_tangent_point([0, -r], angle=-90, name='arc')
                 .line([0, 0], 'edge2')
                 .build())
 
@@ -485,7 +485,7 @@ class ExtrudeTest(TestCase):
         path = (extrude.PathBuilder()
                 .move([0, 0])
                 .line([0, r], 'edge1')
-                .arc_tangent_point([0, -r], degrees=90, name='arc')
+                .arc_tangent_point([0, -r], angle=90, name='arc')
                 .line([0, 0], 'edge2')
                 .build())
 
@@ -510,7 +510,7 @@ class ExtrudeTest(TestCase):
         path = (extrude.PathBuilder()
                 .move([0, 0])
                 .line([r_bevel, 0], 'edge1')
-                .arc_tangent_point([0, r_bevel], degrees=180, name='bevel')
+                .arc_tangent_point([0, r_bevel], angle=180, name='bevel')
                 .line([0, 0], 'edge2')
                 .build())
 
@@ -534,7 +534,7 @@ class ExtrudeTest(TestCase):
         return (extrude.PathBuilder()
                 .move([0, 0])
                 .line([-p, p], 'edge1')
-                .arc_tangent_point([-p, -p], degrees=angle, name='arc')
+                .arc_tangent_point([-p, -p], angle=angle, name='arc')
                 .line([0, 0], 'edge2')
                 .build())
 
@@ -719,8 +719,8 @@ class ExtrudeTest(TestCase):
                 .line([-p, p], 'edge1')
                 .arc_tangent_radius_sweep(
                 r,
-                sweep_angle_degrees=sweep_angle,
-                degrees=angle,
+                sweep_angle=sweep_angle,
+                angle=angle,
                 name='arc')
                 .line([0, 0], 'edge2')
                 .build())
@@ -769,7 +769,7 @@ class ExtrudeTest(TestCase):
                 .line([-p, p], 'edge1')
                 .arc_centre_sweep(
                 [0, 0],
-                sweep_angle_degrees=sweep_angle,
+                sweep_angle=sweep_angle,
                 name='arc')
                 .line([0, 0], 'edge2')
                 .build())
@@ -798,40 +798,23 @@ class ExtrudeTest(TestCase):
         result = make_offset_polygon2d(
             path, 1, PathOffsetMaker.OFFSET_ROUND, TestMetaData())
 
-        iterable_assert(self.assertAlmostEqual, result,
-                np.array(
-                    [[ -9.617316  , -10.92388   ],
-                    [ -9.292893  , -10.707107  ],
-                    [  0.70710677,  -0.70710677],
-                    [  0.98768836,  -0.15643448],
-                    [  0.8910065 ,   0.4539905 ],
-                    [  0.70710677,   0.70710677],
-                    [ -9.292893  ,  10.707107  ],
-                    [ -9.843566  ,  10.987688  ],
-                    [-10.453991  ,  10.891006  ],
-                    [-10.760406  ,  10.649448  ],
-                    [-12.201633  ,   8.9619875 ],
-                    [-12.293868  ,   8.835037  ],
-                    [-13.453375  ,   6.942894  ],
-                    [-13.524614  ,   6.803079  ],
-                    [-14.37385   ,   4.752844  ],
-                    [-14.42234   ,   4.6036053 ],
-                    [-14.9403925 ,   2.4457629 ],
-                    [-14.96494   ,   2.2907765 ],
-                    [-15.139053  ,   0.07845914],
-                    [-15.139053  ,  -0.07845914],
-                    [-14.96494   ,  -2.2907765 ],
-                    [-14.9403925 ,  -2.4457629 ],
-                    [-14.42234   ,  -4.6036053 ],
-                    [-14.37385   ,  -4.752844  ],
-                    [-13.524614  ,  -6.803079  ],
-                    [-13.453375  ,  -6.942894  ],
-                    [-12.293868  ,  -8.835037  ],
-                    [-12.201633  ,  -8.9619875 ],
-                    [-10.760406  , -10.649448  ],
-                    [-10.233445  , -10.97237   ]]),
-                places=5)
+        # Manifold 4 evenly divides each round join. The previous snapshot
+        # used a different spacing and a backend-specific first vertex.
+        # Independently construct the unit-radius joins of this convex sector.
+        sector = path.cleaned_polygons(TestMetaData())[0]
+        edges = np.roll(sector, -1, axis=0) - sector
+        normals = np.arctan2(-edges[:, 0], edges[:, 1])
+        expected = []
+        for i, corner in enumerate(sector):
+            start = normals[i - 1]
+            sweep = (normals[i] - start) % (2 * np.pi)
+            steps = max(1, int(np.floor(sweep * TestMetaData.fn / (2 * np.pi) + 0.5)))
+            angles = np.linspace(start, start + sweep, steps + 1)
+            expected.extend(corner + np.column_stack((np.cos(angles), np.sin(angles))))
 
+        first = np.argmin(np.linalg.norm(result - expected[0], axis=1))
+        np.testing.assert_allclose(np.roll(result, -first, axis=0), expected,
+                                   atol=1e-6, rtol=0)
 
     def testSvgRender(self):
         path = self.makePathWithCentreSweep(150)
