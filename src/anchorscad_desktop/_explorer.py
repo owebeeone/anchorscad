@@ -1,0 +1,74 @@
+#@pyrolyze
+"""One dockable model catalogue across the viewer's loaded documents."""
+from functools import partial
+
+from grip_core import create_atom_value_tap as atom
+from grip_pyrolyze import use_grip
+from gryth import Command, Plugin, ThemeColor, Tool
+from gryth_pyrolyze.appearance import THEMES
+from gryth_pyrolyze.shell import Item, Mount
+from pyrolyze.api import ComponentRef, pyrolyze
+
+EXPLORER = "anchorscad.explorer"
+
+
+class CatalogPanel:
+    """Keep one native mount per binding while GRIP updates its rows."""
+    owner = None
+
+    def present(self, tab, items):
+        if self.owner is None:
+            self.owner = Mount(tab.desk.host, "page", tab)
+        self.owner.set_items(items)
+        return self.owner
+
+
+@pyrolyze
+def explorer(tab):
+    catalog = use_grip(tab.keys.key("anchorscad.catalog"))
+    action = use_grip(tab.keys.key("anchorscad.manage"))
+    panel = use_grip(tab.keys.key("anchorscad.panel"))
+    availability = use_grip(tab.keys.key("anchorscad.history"))
+    owner = panel.present(tab, rows(catalog, action, availability))
+    view: ComponentRef[[object]] = tab.desk.host.module.panel
+    view(owner)
+
+
+def rows(catalog, action, availability):
+    items = [Item("open", "button", "Open file…", partial(action, "open"))]
+    for name, enabled in zip(("undo", "redo"), availability):
+        items.append(Item(name, "button", name.title(), partial(action, name), row="history", enabled=enabled))
+    for i, (path, python, entries) in enumerate(catalog):
+        key = f"file-{i}"
+        items.append(Item(key, "heading", path.name))
+        items.append(Item(key + "-path", "hint", str(path)))
+        if python:
+            items.append(Item(key + "-venv", "hint", str(python)))
+            items.append(Item(key + "-change", "button", "Change Python…",
+                              partial(action, "change", path)))
+        for j, (token, label, loaded) in enumerate(entries):
+            row = f"{key}-model-{j}"
+            items.append(Item(row, "button", label, partial(action, "show", path, token),
+                              row=row, weight=3))
+            if loaded:
+                items.append(Item(row + "-unload", "button", "Unload", partial(
+                    action, "unload", path, token), row=row))
+        items.append(Item(key + "-close", "button", "Close file", partial(action, "close", path)))
+    items.append(Item("settings", "button", "Settings", partial(action, "settings")))
+    return items
+
+
+def plugin(keys, *, desk, preferences):
+    from ._assembly import BACKGROUND
+
+    def seeds(seed):
+        return (atom(keys.key("anchorscad.panel"), initial=CatalogPanel()),
+                atom(keys.key("anchorscad.manage"), initial=seed.guard(desk.manage)),)
+
+    return Plugin(keys.plugin("anchorscad.assembly"),
+                  tools={EXPLORER: Tool("Models", views={"qt6": explorer}, role="crew", tab_taps=seeds)},
+                  commands={"anchorscad.open": Command("Open file", lambda _: desk.manage("open"))},
+                  theme_colors={BACKGROUND: ThemeColor(
+                      "3D viewport background", {key: theme.canvas for key, theme in THEMES.items()}
+                  )},
+                  root_taps=lambda _: (desk.catalog, desk.timeline.availability, preferences.title))

@@ -57,6 +57,7 @@ class PatternRunner:
     
     csq_node: ad.Node = ad.Node(
         CsqPathRenderer, {'path_id': 'path_id'}, prefix='csq_', expose_all=True)
+    base_name: str = ad.dtfield('test', 'The base name for the output files')
     
     
     def run(self, argv: List[str] = None):
@@ -68,33 +69,33 @@ class PatternRunner:
         
         if argp.svg:
             svg_renderer = self.svgr_node()
-            svg_renderer.write('test.svg')
+            svg_renderer.write(f'{self.base_name}.svg')
             
         if argp.csq:
             csq_renderer = self.csq_node()
             self.svgr_path.svg_path_render(csq_renderer)
-            csq_renderer.write('test.csq')
+            csq_renderer.write(f'{self.base_name}.csq')
 
         if argp.pdf:
             page_size_mm = parse_page_size(argp.pdf_page_size)
             write_mm_svg(
                 self.svgr_path,
-                'test_mm.svg',
+                f'{self.base_name}_mm.svg',
                 margin_mm=argp.pdf_margin,
                 stroke_mm=argp.pdf_stroke,
                 page_size_mm=page_size_mm)
             write_mm_pdf(
                 self.svgr_path,
-                'test.pdf',
+                f'{self.base_name}.pdf',
                 margin_mm=argp.pdf_margin,
                 stroke_mm=argp.pdf_stroke,
                 page_size_mm=page_size_mm,
-                svg_filename='test_mm.svg')
+                svg_filename=f'{self.base_name}_mm.svg')
 
 
-def main(path: ad.Path, argv: List[str] = None):
+def main(path: ad.Path, base_name: str = 'test', argv: List[str] = None):
     '''
     Run the pattern.
     '''
-    runner = PatternRunner(path, svgr_is_path_closed=False)
+    runner = PatternRunner(path, base_name=base_name, svgr_is_path_closed=False)
     runner.run(sys.argv[1:] if argv is None else argv)

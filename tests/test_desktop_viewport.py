@@ -1,0 +1,510 @@
+"""Real Gryth, Qt and OpenGL integration with isolated, persistent state."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+
+def test_assembly_viewport(tmp_path):
+    import pytest
+
+    for module in ("glial", "gryth_pyrolyze", "pyrolyze_qt6", "moderngl", "yidl_undoable"):
+        pytest.importorskip(module)
+    for mode in ("exercise", "restore"):
+        subprocess.run([sys.executable, __file__, str(tmp_path), mode],
+                       env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
+                       check=True, timeout=60)
+
+
+def smoke(directory, mode):
+    from PySide6.QtCore import Qt, QPoint, QTimer
+    import numpy as np
+    from unittest.mock import patch
+    from PySide6.QtGui import QContextMenuEvent, QImage, QWheelEvent
+    from PySide6.QtWidgets import QFileDialog
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QPushButton
+    from gryth_pyrolyze.appearance import THEMES
+    from anchorscad_desktop.desktop import desktop
+    from anchorscad_desktop.discovery import discover
+    from anchorscad_desktop.view_state import fit
+    from anchorscad_desktop.widgets import Canvas, Parts
+
+    sample = Path(__file__).parents[1] / "dev-docs/viewer-samples/Spindle.3mf"
+    with desktop(discover(sample), None, directory) as (desk, root):
+        def widget(kind, name=None):
+            return next(w for w in QApplication.allWidgets() if isinstance(w, kind)
+                        and w.isVisible() and (not name or w.objectName() == name))
+
+        def click(name):
+            button = widget(QPushButton, "assembly." + name)
+            assert button.isEnabled()
+            button.click()
+
+        def steps():
+            canvas = widget(Canvas)
+            canvas.window().resize(1260, 780)
+            yield
+            from anchorscad_desktop._assembly import BACKGROUND
+
+            def background(color, ink):
+                assert canvas.grab().toImage().pixelColor(0, 0).name() == color
+                assert canvas.ink.name() == ink
+
+            tools = canvas.parentWidget().palette_widget
+            assert canvas.size() == canvas.parentWidget().size()
+            if mode == "restore":
+                assert tools.body.isVisible() and tools.pos() == QPoint(61, 74)
+                assert not canvas.show_title
+            else:
+                assert canvas.show_title
+                click("tools")
+            yield
+            scene = canvas.state.scene
+            assert len(scene.parts) == 11 and len(set(p.material for p in scene.parts)) == 6
+            assert canvas.image and canvas.renderer and not canvas.image.isNull()
+            assert canvas.image.pixelColor(canvas.rect().center()).alpha() == 255
+            assert canvas.image.pixelColor(0, 0).alpha() == 0
+            if mode == "restore":
+                assert len(canvas.state.visibility.hidden) == 6
+                assert canvas.state.camera != fit(scene, set())
+                assert not desk.timeline.availability.get()[0]
+                assert desk.timeline.manager.max_undo_steps == 17
+
+                assert desk.appearance.get().theme == "dark"
+                background("#ffeedd", "#000000")
+                desk.update_appearance(theme="light")
+                yield
+                background("#112233", "#ffffff")
+                return
+
+
+            from PySide6.QtWidgets import QWidget
+
+            def check_edge():
+                viewport = canvas.parentWidget()
+                image = viewport.grab(tools.geometry()).toImage()
+                x = image.width() // 2
+                border = image.pixelColor(x, 0).lightness()
+                background = image.pixelColor(0, 0).lightness()
+                assert abs(border - background) > 30
+                assert (border > background) == (canvas.ink.lightness() > 128)
+                assert image.pixelColor(x, 2).name() == THEMES[desk.appearance.get().theme].panel
+                assert viewport.childAt(tools.pos() + QPoint(10, 21)) is tools
+                assert viewport.childAt(tools.pos() + QPoint(tools.width() - 1, 0)) is canvas
+                if tools.body.isVisible():
+                    assert viewport.childAt(tools.pos() + QPoint(10, tools.height() - 15)) is canvas
+
+            widths = []
+            for width, theme, zoom, font in ((680, "light", .75, 7), (1250, "dark", 1.5, 15),
+                                              (820, "solar", 1.1, 12), (1260, "light", 1., 10)):
+                canvas.window().resize(width, 780)
+                desk.update_appearance(theme=theme, zoom=zoom, font_scale=font, animations="off")
+                yield
+                yield
+                menu = widget(QPushButton, "desktop.menu")
+                assert menu.text().endswith("AnchorSCAD")
+                assert menu.width() >= menu.fontMetrics().horizontalAdvance(menu.text()) + 22
+                widths.append(menu.width())
+                check_edge()
+                bounds = canvas.geometry()
+                origin = canvas.mapToGlobal(QPoint())
+                menu.click()
+                yield
+                pane = widget(QWidget, "desktop.navigation-overlay")
+                assert desk.host.overlay_open and pane.x() == 0
+                assert not QApplication.activePopupWidget()
+                assert canvas.geometry() == bounds and canvas.mapToGlobal(QPoint()) == origin
+                menu.click()
+                yield
+                assert not desk.host.overlay_open and not pane.isVisible()
+                assert canvas.geometry() == bounds and canvas.mapToGlobal(QPoint()) == origin
+            assert widths[0] < widths[3] < widths[2] < widths[1]
+            original_position = tools.pos()
+            QTest.mousePress(tools, Qt.LeftButton, pos=QPoint(7, 15))
+            QTest.mouseMove(tools, QPoint(58, 47))
+            QTest.mouseRelease(tools, Qt.LeftButton, pos=QPoint(58, 47))
+            yield
+            assert tools.pos() != original_position
+            click("tools")
+            yield
+            assert not tools.body.isVisible()
+            check_edge()
+            click("tools")
+            yield
+            assert tools.body.isVisible() and not canvas.state.selected
+
+            background(THEMES["light"].canvas, "#000000")
+            original = canvas.image
+            desk.set_theme_color(BACKGROUND, "#112233")
+            yield
+            background("#112233", "#ffffff")
+            check_edge()
+            desk.update_appearance(theme="dark")
+            yield
+            background(THEMES["dark"].canvas, "#ffffff")
+            desk.set_theme_color(BACKGROUND, "#ffeedd")
+            yield
+            background("#ffeedd", "#000000")
+            check_edge()
+            assert canvas.image is original
+            assert len(desk.sessions) == 1
+            click("parts")
+            yield
+            first = widget(Parts)
+            before = canvas.state.camera
+            with patch.object(first, "present", wraps=first.present) as refresh:
+                canvas.command("zoom", 1)
+                yield
+                assert canvas.state.camera == before.zoom(1)
+                canvas.command("camera", before)
+                yield
+                assert canvas.state.camera == before
+                refresh.assert_not_called()
+            point = canvas.rect().center()
+            colour = canvas.image.pixelColor(point)
+            QTest.mouseClick(canvas, Qt.LeftButton, pos=point)
+            yield
+            assert len(canvas.state.selected) == 1
+            assert canvas.image.pixelColor(point) != colour
+            assert any(row.isSelected() for row in first.rows.values())
+            click("parts")
+            yield
+            assert widget(Parts) is first
+            click("add-parts")
+            yield
+            second = widget(Parts)
+            assert second is not first
+            tree = second.tree
+            assert not tree.compact and not tree.isHeaderHidden()
+            wide_indent = tree.indentation()
+            second.setFixedWidth(140)
+            yield
+            assert second.width() == 140 and tree.compact and tree.isHeaderHidden()
+            assert tree.indentation() == 0 and tree.columnViewportPosition(1) == 0
+            assert tree.columnWidth(0) >= 90
+            assert any(row.isSelected() for row in second.rows.values())
+            root_row = tree.topLevelItem(0)
+            assert root_row.isExpanded()
+            arrow = QPoint(tree.columnViewportPosition(0) + 7,
+                           tree.visualItemRect(root_row).center().y())
+            QTest.mouseClick(tree.viewport(), Qt.LeftButton, pos=arrow)
+            assert not root_row.isExpanded()
+            second.setMaximumWidth(16777215)
+            second.setMinimumWidth(0)
+            yield
+            assert not tree.compact and not tree.isHeaderHidden()
+            assert tree.columnViewportPosition(0) == 0 and tree.indentation() == wide_indent
+            assert not root_row.isExpanded()
+            root_row.setExpanded(True)
+            second.setFixedWidth(140)
+            yield
+            second.mode.activated.emit(1)
+            yield
+            assert second.grouping == 1 and first.grouping == 0
+            assert tree.compact
+            group = second.rows[(scene.parts[0].material,)]
+            assert group.toolTip(0) and not group.icon(0).isNull()
+            QTest.mouseClick(second.tree.viewport(), Qt.LeftButton,
+                             pos=second.tree.visualItemRect(group).center())
+            yield
+            assert len(canvas.state.selected) == 6
+            assert group.isSelected()
+            assert len([r for r in first.rows.values() if r.isSelected()]) == 6
+            def toggle(row):
+                tree = second.tree
+                position = QPoint(tree.columnViewportPosition(1) + 9,
+                                  tree.visualItemRect(row).center().y())
+                QTest.mouseClick(tree.viewport(), Qt.LeftButton, pos=position)
+
+            def context(row, label):
+                tree = second.tree
+                point = tree.visualItemRect(row).center()
+                viewport = tree.viewport()
+                QTest.mouseClick(viewport, Qt.RightButton, pos=point)
+                if QApplication.activePopupWidget() is None:
+                    # The offscreen platform does not synthesize Windows context events.
+                    QApplication.sendEvent(viewport, QContextMenuEvent(
+                        QContextMenuEvent.Mouse, point, viewport.mapToGlobal(point)))
+                menu = QApplication.activePopupWidget()
+                action = next(a for a in menu.actions() if a.text() == label)
+                QTest.mouseClick(menu, Qt.LeftButton, pos=menu.actionGeometry(action).center())
+
+            selected = canvas.state.selected
+            leaf = group.child(0)
+            assert group.checkState(1) == Qt.Checked
+            toggle(leaf)
+            yield
+            assert canvas.state.selected == selected
+            assert leaf.checkState(1) == Qt.Unchecked
+            assert group.checkState(1) == Qt.PartiallyChecked
+            second.setMinimumWidth(0)
+            second.setMaximumWidth(16777215)
+            yield
+            assert not tree.compact and group.checkState(1) == Qt.PartiallyChecked
+            assert group.isSelected()
+            second.setFixedWidth(140)
+            yield
+            assert tree.compact and group.checkState(1) == Qt.PartiallyChecked
+            assert first.rows[scene.parts[0].path].checkState(1) == Qt.Unchecked
+            assert first.tree.topLevelItem(0).checkState(1) == Qt.PartiallyChecked
+            toggle(group)
+            yield
+            assert not canvas.state.visibility.hidden
+            context(leaf, "Isolate")
+            yield
+            assert canvas.state.selected == selected
+            assert len(canvas.state.visibility.hidden) == 10
+            assert leaf.checkState(1) == Qt.Checked
+            context(group, "Restore All")
+            yield
+            assert not canvas.state.visibility.hidden
+            context(group, "Isolate")
+            yield
+            assert len(canvas.state.visibility.hidden) == 5
+            click("undo")
+            yield
+            assert not canvas.state.visibility.hidden
+            click("redo")
+            yield
+            assert len(canvas.state.visibility.hidden) == 5
+            toggle(group)
+            yield
+            assert len(canvas.state.visibility.hidden) == 11
+            assert first.tree.topLevelItem(0).checkState(1) == Qt.Unchecked
+            click("restore-all")
+            yield
+            assert not canvas.state.visibility.hidden
+            toggle(group)
+            yield
+            assert len(canvas.state.visibility.hidden) == 6
+            assert canvas.state.selected == selected
+            second.setMinimumWidth(0)
+            second.setMaximumWidth(16777215)
+            yield
+            assert not tree.compact
+            start = canvas.state.camera
+            # Several successive events before a repaint must compose in order.
+            offsets = [QPoint(31, 20), QPoint(14, 63)]
+            expected = start.rotate(31, -20).rotate(-17, -43)
+            for origin in (point, QPoint(5, 5)):
+                QTest.mousePress(canvas, Qt.LeftButton, pos=origin)
+                for offset in offsets:
+                    QTest.mouseMove(canvas, origin + offset)
+                yield
+                np.testing.assert_allclose(canvas.state.camera.basis(), expected.basis(), atol=1e-12)
+                QTest.mouseMove(canvas, origin + offsets[0])
+                QTest.mouseMove(canvas, origin)
+                QTest.mouseRelease(canvas, Qt.LeftButton, pos=origin)
+                yield
+                np.testing.assert_allclose(canvas.state.camera.basis(), start.basis(), atol=1e-12)
+                assert canvas.state.selected == selected
+            side = min(canvas.width(), canvas.height())
+            for first_key, second_key in ((Qt.LeftButton, Qt.RightButton),
+                                          (Qt.RightButton, Qt.LeftButton)):
+                before = canvas.state.camera
+                QTest.mousePress(canvas, first_key, pos=point)
+                join = point + QPoint(20, 8)
+                QTest.mouseMove(canvas, join)
+                QTest.mousePress(canvas, second_key, pos=join)
+                end = join + QPoint(12, 24)
+                QTest.mouseMove(canvas, end)
+                QTest.mouseRelease(canvas, second_key, pos=end)
+                yield
+                pan = first_key == Qt.RightButton
+                expected = before.move(20, 8, side, pan).zoom(1)
+                assert canvas.state.camera == expected
+                resumed = end + QPoint(6, -3)
+                QTest.mouseMove(canvas, resumed)
+                QTest.mouseRelease(canvas, first_key, pos=resumed)
+                yield
+                assert canvas.state.camera == expected.move(6, -3, side, pan)
+                assert canvas.state.selected == selected
+
+            before = canvas.state.camera
+            QTest.mousePress(canvas, Qt.RightButton, pos=point)
+            QTest.mousePress(canvas, Qt.LeftButton, pos=point)
+            QTest.mouseRelease(canvas, Qt.RightButton, pos=point)
+            QTest.mouseRelease(canvas, Qt.LeftButton, pos=point)
+            QTest.mousePress(canvas, Qt.MiddleButton, pos=point)
+            QTest.mouseMove(canvas, point + QPoint(25, 0))
+            yield
+            assert canvas.state.camera == before and canvas.state.selected == selected
+            QTest.mouseMove(canvas, point + QPoint(25, 24))
+            yield
+            assert canvas.state.camera == before.zoom(1)
+            QTest.mouseMove(canvas, point + QPoint(25, -24))
+            QTest.mouseRelease(canvas, Qt.MiddleButton, pos=point + QPoint(25, -24))
+            yield
+            assert canvas.state.camera == before.zoom(1).zoom(-2)
+            before_wheel = canvas.state.camera
+            wheel = QWheelEvent(point, canvas.mapToGlobal(point), QPoint(), QPoint(0, 120),
+                                Qt.NoButton, Qt.NoModifier, Qt.ScrollUpdate, False)
+            cursor = desk.timeline.manager.cursor
+            QApplication.sendEvent(canvas, wheel)
+            QApplication.sendEvent(canvas, wheel)
+            yield
+            yield
+            assert desk.timeline.manager.cursor == cursor + 1
+            assert canvas.state.camera == before_wheel.zoom(1).zoom(1)
+            click("undo")
+            yield
+            assert canvas.state.camera == before_wheel
+            click("redo")
+            yield
+            prior_fit = canvas.state.camera
+            assert canvas.state.camera.target != start.target
+            assert canvas.state.camera.orientation != start.orientation
+            click("fit")
+            yield
+            assert canvas.state.camera.target == fit(scene, canvas.state.visibility.hidden).target
+            fitted = canvas.state.camera
+            click("undo")
+            yield
+            assert canvas.state.camera == prior_fit
+            click("redo")
+            yield
+            assert canvas.state.camera == fitted
+            cursor = desk.timeline.manager.cursor
+            click("fit")
+            yield
+            assert desk.timeline.manager.cursor == cursor
+            assert canvas.state.scene is scene
+            exported = str(directory / "view.png")
+            with patch.object(QFileDialog, "getSaveFileName", return_value=(exported, "PNG")):
+                click("png")
+            assert QImage(exported).size() == canvas.size()
+            assert QImage(exported).pixelColor(0, 0).name() == "#ffeedd"
+            parts_id = next(s.id for s in reversed(list(desk.sessions.values())) if s.tool_id.endswith(".parts"))
+            assert desk.sessions[parts_id].tool_id.endswith(".parts")
+            desk.workbench.detach(parts_id)
+            yield
+            assert any(host.tab.id == parts_id for host in desk.workbench.presentation.floating)
+            floating = widget(Parts)
+            paths = canvas.state.visibility.hidden
+            floating.tree.topLevelItem(0).setCheckState(1, Qt.Checked)
+            yield
+            if paths == canvas.state.visibility.hidden:
+                floating.tree.topLevelItem(0).setCheckState(1, Qt.Unchecked)
+                yield
+            changed = canvas.state.visibility.hidden
+            assert paths != changed
+            floating.tree.setFocus()
+            QTest.keyClick(floating.tree, Qt.Key_Z, Qt.ControlModifier)
+            yield
+            assert paths == canvas.state.visibility.hidden
+            QTest.keyClick(floating.tree, Qt.Key_Z, Qt.ControlModifier | Qt.ShiftModifier)
+            yield
+            assert changed == canvas.state.visibility.hidden
+            desk.timeline.navigate("undo")
+            yield
+            desk.dock(parts_id)
+            yield
+            assert not desk.workbench.presentation.floating
+            assert widget(Parts).grouping == 1
+            desk.settings()
+            yield
+            assert any(s.tool_id == "gryth.settings" for s in desk.sessions.values())
+            row = "desktop.color-" + BACKGROUND
+            from PySide6.QtWidgets import QCheckBox, QLineEdit
+            title = widget(QCheckBox, "desktop.model-title")
+            assert title.isChecked()
+            before = canvas.geometry()
+            title.click()
+            yield
+            assert not canvas.show_title and canvas.geometry() == before
+            field = widget(QLineEdit, row)
+            field.setFocus()
+            cursor = desk.timeline.manager.cursor
+            field.selectAll()
+            QTest.keyClicks(field, "#ffffff")
+            QTest.keyClick(field, Qt.Key_Z, Qt.ControlModifier)
+            yield
+            assert desk.timeline.manager.cursor == cursor
+            widget(QPushButton, row + ":reset").click()
+            yield
+            background(THEMES["dark"].canvas, "#ffffff")
+            with patch("gryth_pyrolyze.shell.pick_color", return_value="#ffeedd") as pick:
+                widget(QPushButton, row + ":pick").click()
+                yield
+                pick.assert_called_once()
+            background("#ffeedd", "#000000")
+            desk.timeline.navigate("undo")
+            yield
+            background(THEMES["dark"].canvas, "#ffffff")
+            desk.timeline.navigate("redo")
+            yield
+            background("#ffeedd", "#000000")
+            from PySide6.QtWidgets import QMessageBox
+            limit = widget(QLineEdit, "desktop.history-limit")
+            apply = widget(QPushButton, "desktop.history-apply")
+            manager = desk.timeline.manager
+            assert limit.text() == "500" and not apply.isEnabled()
+            for text in ("-1", "1.5", "0"):
+                limit.selectAll()
+                QTest.keyClicks(limit, text)
+                yield
+                assert apply.isEnabled() == (text == "0")
+            assert manager.max_undo_steps == 500
+            desk.timeline.navigate("undo")
+            yield
+            desk.timeline.navigate("redo")
+            yield
+            before_limit = manager.frame_id
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.Cancel) as ask:
+                apply.click()
+                ask.assert_called_once()
+            assert manager.max_undo_steps == 500 and manager.can_undo()
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+                apply.click()
+            assert desk.timeline.availability.get() == (False, False)
+            assert manager.frame_id == before_limit and manager.max_undo_steps == 0
+            yield
+            assert not widget(QPushButton, "assembly.undo").isEnabled()
+            widget(QPushButton, "desktop.history-unlimited").click()
+            yield
+            apply.click()
+            yield
+            assert manager.max_undo_steps is None
+            widget(QPushButton, "desktop.history-default").click()
+            yield
+            assert manager.max_undo_steps is None and limit.text() == "500"
+            apply.click()
+            yield
+            assert manager.max_undo_steps == 500
+            limit.selectAll()
+            QTest.keyClicks(limit, "17")
+            yield
+            apply.click()
+            yield
+            assert manager.max_undo_steps == 17 and not manager.can_undo()
+            click("models")
+            yield
+            assert any(s.tool_id == "anchorscad.explorer" for s in desk.sessions.values())
+
+        progress = steps()
+        result = []
+
+        def tick():
+            try:
+                next(progress)
+            except StopIteration:
+                result.append(True)
+                root.host.app.quit()
+            except BaseException as exc:
+                result.append(exc)
+                root.host.app.quit()
+
+        timer = QTimer()
+        timer.timeout.connect(tick)
+        timer.start(240)
+        desk.host.module.run(root, desk.host, 35)
+        timer.stop()
+        assert result, "Qt event loop timed out"
+        if result[0] is not True:
+            raise result[0]
+        assert not desk.errors
+
+
+if __name__ == "__main__":
+    smoke(Path(sys.argv[1]), sys.argv[2])

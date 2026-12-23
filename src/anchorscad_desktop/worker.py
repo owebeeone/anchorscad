@@ -1,0 +1,140 @@
+"""One trusted Python document per interpreter. JSON and numeric buffers only."""
+import base64
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+from .discovery import Document, Model, discover
+
+
+def interpreter(value=None):
+    path = Path(value or sys.executable).expanduser().absolute()
+    if path.is_dir():
+        path /= "Scripts/python.exe" if os.name == "nt" else "bin/python"
+    if path.name.lower() == "pythonw.exe":
+        path = path.with_name("python.exe")
+    if not path.is_file() or not os.access(path, os.X_OK):
+        raise ValueError(f"Python not found at {path}. Choose a venv folder or Python executable.")
+    # Resolving symlinks would silently bypass POSIX venv configuration.
+    return path
+
+
+def encode(scene):
+    def buffer(array):
+        return base64.b64encode(array).decode("ascii")
+
+    return dict(name=scene.name, revision=scene.revision, parts=[
+        dict(path=p.path, labels=p.labels, printable=p.printable, material=vars(p.material),
+             vertices=buffer(p.mesh.vertices), faces=buffer(p.mesh.faces)) for p in scene.parts
+    ])
+
+
+def decode(path, data):
+    import numpy as np
+    from .scene import Scene, Material, mesh_part
+
+    def array(value, dtype):
+        return np.frombuffer(base64.b64decode(value, validate=True), dtype=dtype).reshape(-1, 3)
+
+    parts = tuple(mesh_part(p["path"][0], p["labels"][0], Material(**p["material"]),
+                            array(p["vertices"], np.float64), array(p["faces"], np.uint32),
+                            p["printable"]) for p in data["parts"])
+    if not parts or not any(p.printable for p in parts):
+        raise ValueError("Expected printable solid geometry")
+    return Scene(path, data["name"], parts, data["revision"])
+
+
+def serve():
+    # Keep model prints and native library diagnostics off the protocol pipe.
+    output = os.fdopen(os.dup(1), "wb")
+    os.dup2(2, 1)
+    source = sys.stdin
+    sys.stdin = open(os.devnull)
+    doc = None
+    for line in source:
+        try:
+            request = json.loads(line)
+            if "path" in request:
+                doc = discover(request["path"], trust_python=True)
+                result = dict(kind=doc.kind, models=[(m.name, m.examples) for m in doc.models])
+            elif "drop" in request:
+                doc._cache.pop(tuple(request["drop"]), None)
+                result = {}
+            else:
+                from .scene import python_scene
+                key = request["index"], request["example"]
+                try:
+                    result = encode(python_scene(doc, *key))
+                except (Exception, SystemExit):
+                    doc._cache.pop(key, None)
+                    raise
+            response = {"result": result}
+        except (Exception, SystemExit) as exc:
+            response = {"error": f"{type(exc).__name__}: {exc}"}
+        output.write(json.dumps(response, allow_nan=False).encode() + b"\n")
+        output.flush()
+
+
+class PythonWorker:
+    def __init__(self, path, python=None, *, trust_python=False):
+        if not trust_python:
+            raise PermissionError("Python executes code with your privileges. Use --trust-python only for trusted files.")
+        self.python = interpreter(python)
+        path = Path(path).resolve(strict=True)
+        command = ("import sys; sys.path.insert(0, sys.argv.pop(1)); "
+                   "from anchorscad_desktop.worker import serve; sys.path.pop(0); serve()")
+        self.log = tempfile.TemporaryFile()
+        try:
+            self.process = subprocess.Popen(
+                [str(self.python), "-I", "-u", "-c", command, str(Path(__file__).resolve().parents[1])],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log, cwd=path.parent,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            info = self.request(path=str(path))
+            self.doc = Document(path, info["kind"], tuple(
+                Model(name, None, tuple(examples)) for name, examples in info["models"]))
+        except BaseException:
+            self.close()
+            raise
+
+    def request(self, **message):
+        proc = self.process
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            try:
+                proc.stdin.write(json.dumps(message).encode() + b"\n")
+                proc.stdin.flush()
+                reply = pool.submit(proc.stdout.readline).result(timeout=120)
+            except TimeoutError:
+                proc.kill()
+                raise ValueError(f"{self.python} timed out. Unload the file and try again.") from None
+            except BrokenPipeError:
+                reply = b""
+        if not reply:
+            self.log.seek(max(0, self.log.tell() - 1500))
+            detail = self.log.read().decode(errors="replace")
+            raise ValueError(f"{self.python} stopped. Check the interpreter and its dependencies. {detail}")
+        data = json.loads(reply)
+        if "error" in data:
+            hint = ""
+            if data["error"].startswith("ModuleNotFoundError"):
+                hint = "\nChoose an environment containing this module and the model dependencies."
+            raise ValueError(f"{self.python}\n{data['error']}{hint}")
+        return data["result"]
+
+    def scene(self, index, example):
+        return decode(self.doc.path, self.request(index=index, example=example))
+
+    def close(self):
+        proc = getattr(self, "process", None)
+        if proc and not proc.stdin.closed:
+            proc.stdin.close()
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+            proc.stdout.close()
+        self.log.close()
