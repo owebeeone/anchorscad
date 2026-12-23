@@ -17,10 +17,10 @@ SCAD is unsupported. Errors exit with status 2.
 
 ## Qt 6 desktop viewer
 
-From the nested repository in the development environment, run
+Install with `python -m pip install "anchorscad[desktop]"`. From the repository root, run
 
 ```powershell
-& "$env:TEMP/ad-viewer-cli/Scripts/anchorscad-desktop.exe" dev-docs/viewer-samples/Spindle.3mf
+anchorscad-desktop dev-docs/viewer-samples/Spindle.3mf
 ```
 
 The [sample spindle](viewer-samples/Spindle.3mf) is a portable PythonOpenSCAD
@@ -75,6 +75,26 @@ window. Separate command launches start separate desktops.
   Python interpreter and example in the identity. On a changed revision,
   refit and restore only unambiguous hidden names. No geometry, Python
   objects, trust or undo history are saved. Use `--state-dir` for isolation.
+
+### Arrange views and Parts panels
+
+Drag the **Parts** tab out of the main window to keep the part list on a second monitor. Selecting a row still highlights the matching geometry in its original view. Double-click the blue **Drag to dock** handle to return Parts to its previous pane, or drag the handle over the main window to choose a new location.
+
+Choose **Tools → New view** to open another tab beside the current model. It copies the current camera, selection and visibility and reuses the geometry without running Python again. **Tools → Parts** opens the matching panel. The viewer and its Parts tab have the same number, such as ① or ②.
+
+By default the views work independently. Open **Sharing ▾** at the top of Parts when two or more views of the same model are open. Click as many options as you need, then press **Esc** or click outside the menu.
+
+| Switch | What stays in sync |
+| --- | --- |
+| **Share selection** | Picking, highlighting and clearing the selection |
+| **Share visibility** | Showing, hiding, isolating and restoring parts |
+| **Share camera** | Rotation, pan, zoom and Fit |
+
+Enabling a switch copies that setting from the current panel’s view to every other view of the same model. Turning it off leaves each view where it is. For example, enable only **Share camera** and hide the retainer in ② to inspect the bearing while keeping ① assembled.
+
+> If the Parts pane is too short, scroll the whole panel to reach the controls and tree.
+
+**Split** in the AnchorSCAD menu moves an existing tab into a separate pane. Use **New view** when you want to keep the original in place. Extra views last for the current session.
 
 ### Shared Undo and Redo
 
