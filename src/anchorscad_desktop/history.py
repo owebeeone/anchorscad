@@ -1,4 +1,5 @@
 """One YIDL graph per desk. Native resources never enter the managed graph."""
+from dataclasses import replace
 from uuid import uuid4
 
 from glial import JSON, Scope
@@ -6,8 +7,8 @@ from grip_core import create_atom_value_tap as atom
 from pyrolyze_qt6.extensions.interactions import single_shot
 from yidl_undoable import UndoRedoManager, managed, subscribe, undoable
 
-from .grips import HISTORY
-from .view_state import ModelState, create_model, pose, publish
+from .grips import DISPLAY_SHARING, HISTORY
+from .view_state import Display, DISPLAY_GROUPS, ModelState, create_model, pose, publish
 
 
 @undoable
@@ -19,6 +20,8 @@ class DocumentState:
 
 @undoable
 class WorkspaceState:
+    shared_display: tuple = managed(default=())
+    display_groups: tuple[str, ...] = managed(default=())
     documents: tuple[DocumentState, ...] = managed(default=())
     colors: tuple[tuple[str, str, str], ...] = managed(default=())
 
@@ -35,6 +38,13 @@ class Timeline:
             if limit is None or (type(limit) is int and limit >= 0):
                 self.manager.max_undo_steps = limit
         self.root = None
+        self.display_address = Scope("anchorscad.preferences.v1", "desktop", "viewer", "sharing").address()
+        prefs = desk.preferences.store.read(self.display_address, JSON, {})
+        if not isinstance(prefs, dict) or not isinstance(prefs.get("groups"), list):
+            prefs = {}
+        groups = tuple(key for key in DISPLAY_GROUPS if key in prefs.get("groups", ()))
+        self.initial_display = Display.decode(prefs.get("display"))
+        self.display_sharing = atom(DISPLAY_SHARING, initial=groups)
         self.availability = atom(HISTORY, initial=(False, False))
         self.sources = {}
         self.geometry = {}
@@ -51,6 +61,10 @@ class Timeline:
         self.sources[source.id] = source
         geometry_id = uuid4().hex
         self.geometry[geometry_id] = state.scene
+
+        groups = self.root.display_groups if self.ready else self.display_sharing.get()
+        shared = Display.decode(self.root.shared_display) if self.ready else self.initial_display
+        state = replace(state, display=state.display.merge(shared, groups))
 
         def add():
             model = create_model(self.manager, token, geometry_id, state)
@@ -71,6 +85,7 @@ class Timeline:
         if not self.ready:
             source.record, model = add()
             self.root = WorkspaceState(transaction_manager=self.manager, documents=(source.record,),
+                                       display_groups=groups, shared_display=shared.encode(),
                                        colors=self.desk.appearance.get().color_overrides)
             self.manager.initialize(self.root)
             self.ready = True
@@ -105,6 +120,38 @@ class Timeline:
         self.flush()
         with self.manager.begin():
             self.root.documents = tuple(d for d in self.root.documents if d.source_id != source.id)
+
+    def display_records(self):
+        for doc in self.root.documents:
+            for model in doc.models:
+                yield model
+                yield from model.views
+
+    def apply_display(self, source, groups):
+        """Copy just the linked fields inside the caller's undo transaction."""
+        if not groups:
+            return
+        display = Display.decode(source.display)
+        shared = Display.decode(self.root.shared_display).merge(display, groups).encode()
+        if shared != self.root.shared_display:
+            self.root.shared_display = shared
+        for record in self.display_records():
+            if record.node_id == source.node_id:
+                continue
+            updated = Display.decode(record.display).merge(display, groups).encode()
+            if updated != record.display:
+                record.display = updated
+
+    def toggle_display_group(self, source, group):
+        if group not in DISPLAY_GROUPS:
+            raise ValueError("Unknown display group")
+        groups = self.root.display_groups
+        with self.manager.begin():
+            if group in groups:
+                self.root.display_groups = tuple(g for g in groups if g != group)
+            else:
+                self.root.display_groups = (*groups, group)
+                self.apply_display(source, (group,))
 
     def set_colors(self, colors):
         self.flush()
@@ -164,6 +211,8 @@ class Timeline:
     def workspace_changed(self, event):
         if self.closed:
             return
+        if "display_groups" in event.changed_fields:
+            publish(self.display_sharing, self.root.display_groups)
         if "colors" in event.changed_fields:
             self.desk.update_appearance(color_overrides=self.root.colors)
         if "documents" not in event.changed_fields:
@@ -222,6 +271,10 @@ class Timeline:
         if self.closed:
             return
         self.flush()
+        if self.ready:
+            self.desk.preferences.store.write(self.display_address, JSON, {
+                "groups": list(self.root.display_groups), "display": list(self.root.shared_display),
+            })
         self.closed = True
         self.timer.stop()
         for unsubscribe in (*self.subscriptions, *self.documents.values()):

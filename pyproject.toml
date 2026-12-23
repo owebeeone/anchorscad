@@ -47,6 +47,7 @@ dependencies = [
 [project.optional-dependencies]
 desktop = [
     "anchorscad-3mf>=0.2.0",
+    "hershey-fonts>=2.1.0",
     "moderngl>=5.12,<6",
     "pyrolyze-qt6[desktop]>=0.1.6,<0.2",
     "pyrolyze-gryth[qt6]>=0.1.2,<0.2",

@@ -66,6 +66,8 @@ def smoke(directory, mode):
             assert canvas.image.pixelColor(canvas.rect().center()).alpha() == 255
             assert canvas.image.pixelColor(0, 0).alpha() == 0
             if mode == "restore":
+                assert set(desk.timeline.display_sharing.get()) == {"mesh", "projection", "axes"}
+                assert canvas.state.display.axes and canvas.state.display.label_size == 10
                 assert len(canvas.state.visibility.hidden) == 6
                 assert canvas.state.camera != fit(scene, set())
                 assert not desk.timeline.availability.get()[0]
@@ -168,6 +170,15 @@ def smoke(directory, mode):
             assert len(canvas.state.selected) == 1
             assert canvas.image.pixelColor(point) != colour
             assert any(row.isSelected() for row in first.rows.values())
+            picked = canvas.state.selected
+            QTest.mouseClick(canvas, Qt.LeftButton, pos=point)
+            yield
+            assert not canvas.state.selected
+            assert canvas.image.pixelColor(point) == colour
+            assert not any(row.isSelected() for row in first.rows.values())
+            canvas.command("undo")
+            yield
+            assert canvas.state.selected == picked
             click("parts")
             yield
             assert widget(Parts) is first
@@ -480,6 +491,69 @@ def smoke(directory, mode):
             apply.click()
             yield
             assert manager.max_undo_steps == 17 and not manager.can_undo()
+            click("viewer-settings")
+            yield
+            from PySide6.QtWidgets import QMenu
+            sharing = widget(QPushButton, "assembly.display-sharing")
+            sharing.click()
+            yield
+            popup = widget(QMenu)
+            for group in ("mesh", "projection", "axes"):
+                action = next(a for a in sharing.actions() if a.objectName() == "assembly.share-" + group)
+                QTest.mouseClick(popup, Qt.LeftButton, pos=popup.actionGeometry(action).center())
+                yield
+                assert action.isChecked() and popup.isVisible()
+            assert "(3)" in sharing.text()
+            popup.close()
+            yield
+            wire = widget(QPushButton, "assembly.wireframe")
+            assert wire.y() - sharing.geometry().bottom() < 2 * wire.sizeHint().height() + 18
+            assert "triangle edges" in wire.toolTip()
+            wire.click()
+            yield
+            assert canvas.state.display.wireframe
+            assert "solid surfaces" in widget(QPushButton, "assembly.wireframe").toolTip()
+            canvas.command("undo")
+            yield
+            assert not canvas.state.display.wireframe
+            for current, target in (("Orthographic", "perspective"), ("Perspective", "orthographic")):
+                projection = widget(QPushButton, "assembly.projection")
+                assert projection.text() == current and target in projection.toolTip()
+                projection.click()
+                yield
+            for expected in (1, 2, 0):
+                click("box")
+                yield
+                assert canvas.state.display.box == expected
+            click("axes")
+            yield
+            assert canvas.state.display.axes
+            click("ticks")
+            yield
+            labels = widget(QPushButton, "assembly.labels")
+            assert labels.text().endswith("Off") and not labels.isEnabled()
+            assert not widget(QPushButton, "assembly.larger").isEnabled()
+            canvas.command("undo")
+            yield
+            assert canvas.state.display.labels_visible
+            click("labels")
+            yield
+            for _ in range(2):
+                click("ticks")
+                yield
+            assert canvas.state.display.ticks and not canvas.state.display.labels_visible
+            click("labels")
+            yield
+            click("larger")
+            yield
+            assert canvas.state.display.label_size == 10
+            click("smaller")
+            yield
+            assert canvas.state.display.label_size == 9
+            canvas.command("undo")
+            yield
+            assert canvas.state.display.label_size == 10
+            canvas.grab()
             click("models")
             yield
             assert any(s.tool_id == "anchorscad.explorer" for s in desk.sessions.values())
@@ -510,3 +584,71 @@ def smoke(directory, mode):
 
 if __name__ == "__main__":
     smoke(Path(sys.argv[1]), sys.argv[2])
+
+def test_display_modes_render_spindle():
+    import pytest
+    pytest.importorskip("moderngl")
+    pytest.importorskip("glial")
+    pytest.importorskip("yidl_undoable")
+    from dataclasses import replace
+    from anchorscad_desktop.scene import load_scene
+    from anchorscad_desktop.render import Renderer
+    from anchorscad_desktop.view_state import restore
+
+    scene = load_scene(Path(__file__).parents[1] / "dev-docs/viewer-samples/Spindle.3mf")
+    state = restore(scene, None)
+    renderer = Renderer(scene)
+
+    def frame(**options):
+        display = replace(state.display, **options)
+        return renderer.render(replace(state, display=display), 400, 300)[0]
+
+    try:
+        solid = frame()
+        assert renderer.pick(200, 150)
+        assert frame(perspective=True) != solid
+        assert renderer.pick(200, 150)
+        wire = frame(wireframe=True)
+        assert wire != solid and wire != frame(wireframe=True, cull=True)
+        assert len({solid, frame(box=1), frame(box=2)}) == 3
+        axes = frame(axes=True)
+        assert axes != solid and axes != frame(axes=True, label_size=18)
+        assert frame(axes=True, ticks=False) == frame(axes=True, ticks=False, labels=False)
+        for flag in ("ticks", "labels", "dashed"):
+            assert frame(axes=True, **{flag: False}) != axes
+        assert frame() == solid
+    finally:
+        renderer.close()
+
+
+def test_axes_respect_mesh_depth():
+    import pytest
+    pytest.importorskip("moderngl")
+    pytest.importorskip("glial")
+    pytest.importorskip("yidl_undoable")
+    import numpy as np
+    from anchorscad_desktop.scene import Material, Mesh, Part, Scene
+    from anchorscad_desktop.render import Renderer
+    from anchorscad_desktop.view_state import CameraState, Display, ViewState, VisibilityState
+
+    # A tilted plate crosses the X axis. Its left half is behind, its right half in front.
+    mesh = Mesh(np.array([[-1,-1,-.5], [1,-1,.5], [1,1,.5], [-1,1,-.5]]),
+                np.array([[0,1,2], [0,2,3]]))
+    part = Part(("plate",), ("plate",), Material(1, 0, "white", "#eeeeee"), mesh, True)
+    scene = Scene(Path("plate.stl"), "plate", (part,), "test")
+    renderer = Renderer(scene)
+    try:
+        for perspective in (False, True):
+            def draw(axes):
+                camera = CameraState((0,0,0), 4, tuple(map(tuple, np.eye(3))))
+                options = Display(axes=axes, ticks=False, labels=False, dashed=False, perspective=perspective)
+                pixels, size = renderer.render(ViewState(scene, camera, VisibilityState(frozenset()),
+                                                        display=options), 200, 200)
+                return np.frombuffer(pixels, np.uint8).reshape(*size, 4)
+            changed = np.any(draw(False) != draw(True), axis=2)
+            assert changed[197:203, 140:160].any()
+            assert not changed[197:203, 240:260].any()
+            assert renderer.pick(75, 100) == (part.path,)
+            assert not changed[:, :40].any()
+    finally:
+        renderer.close()

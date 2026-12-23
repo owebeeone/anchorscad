@@ -8,10 +8,15 @@ from .render import Renderer
 
 
 def viewport(state, position, command, open_tool, set_option, background, availability, theme, title):
+    def viewport_command(name, value=None):
+        # The provider reports a click as select. Keep explicit Parts selections idempotent.
+        return command("pick" if name == "select" else name, value)
+
     actions = (
         Action("Open", partial(open_tool, "open")),
         Action("Models", partial(open_tool, "anchorscad.explorer")),
         Action("Parts", partial(open_tool, "parts")),
+        Action("Viewer Settings", partial(open_tool, "display")),
         Action("Fit", partial(command, "fit")),
         Action("Restore all", partial(command, "restore")),
         Action("PNG", None),
@@ -24,7 +29,7 @@ def viewport(state, position, command, open_tool, set_option, background, availa
     )
     count = len(state.scene.parts) - len(state.visibility.hidden)
     return ImageView(
-        name="assembly", state=state, renderer=partial(Renderer, state.scene), command=command,
+        name="assembly", state=state, renderer=partial(Renderer, state.scene), command=viewport_command,
         actions=actions, position=position, on_position=set_option, theme=theme,
         background=background, title=f"{state.scene.name}   /   {count} visible" if title else "",
         message="" if count else "All parts hidden · Restore all", filename=state.scene.file.stem + ".png",

@@ -35,6 +35,7 @@ dependencies = [
 desktop = [
     { name = "anchorscad-3mf" },
     { name = "glial-py", extra = ["grip"] },
+    { name = "hershey-fonts" },
     { name = "moderngl" },
     { name = "pyrolyze-gryth", extra = ["qt6"] },
     { name = "pyrolyze-qt6", extra = ["desktop"] },
@@ -55,6 +56,7 @@ requires-dist = [
     { name = "frozendict" },
     { name = "glial-py", extras = ["grip"], marker = "extra == 'desktop'", specifier = ">=0.1.0,<0.2" },
     { name = "graphviz" },
+    { name = "hershey-fonts", marker = "extra == 'desktop'", specifier = ">=2.1.0" },
     { name = "lxml" },
     { name = "matplotlib" },
     { name = "moderngl", marker = "extra == 'desktop'", specifier = ">=5.12,<6" },

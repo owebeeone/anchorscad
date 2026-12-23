@@ -66,12 +66,54 @@ class PartsState:
     selected: frozenset[Instance]
 
 
+DISPLAY_GROUPS = {
+    "mesh": ("wireframe", "cull", "box"),
+    "projection": ("perspective",),
+    "axes": ("axes", "ticks", "labels", "dashed", "label_size"),
+}
+
+
+@dataclass(frozen=True)
+class Display:
+    wireframe: bool = False
+    cull: bool = False
+    perspective: bool = False
+    axes: bool = False
+    ticks: bool = True
+    labels: bool = True
+    dashed: bool = True
+    box: int = 0
+    label_size: int = 9
+
+    def merge(self, source, groups):
+        return replace(self, **{name: getattr(source, name) for group in groups
+                                for name in DISPLAY_GROUPS[group]})
+
+    def encode(self):
+        return tuple(asdict(self).values())
+
+    @property
+    def labels_visible(self):
+        return self.axes and self.ticks and self.labels
+
+    @classmethod
+    def decode(cls, values):
+        if not isinstance(values, (tuple, list)) or len(values) not in (8, 9):
+            return cls()
+        if len(values) == 9 and (type(values[8]) is not int or not 6 <= values[8] <= 32):
+            return cls()
+        if any(type(v) is not bool for v in values[:7]) or type(values[7]) is not int or values[7] not in range(3):
+            return cls()
+        return cls(*values)
+
+
 @dataclass(frozen=True)
 class ViewState:
     scene: Scene
     camera: CameraState
     visibility: VisibilityState
     selected: frozenset[Instance] = frozenset()
+    display: Display = Display()
 
 
 def fit(scene, hidden, previous=None):
@@ -96,6 +138,7 @@ class Camera:
 class ExtraViewState:
     number: int = managed()
     camera: Camera = managed()
+    display: tuple = managed(default=())
     hidden: tuple[Instance, ...] = managed(default=())
     selected: tuple[Instance, ...] = managed(default=())
 
@@ -109,6 +152,7 @@ class ModelState:
     share_visibility: bool = managed(default=False)
     share_camera: bool = managed(default=False)
     camera: Camera = managed()
+    display: tuple = managed(default=())
     hidden: tuple[Instance, ...] = managed(default=())
     selected: tuple[Instance, ...] = managed(default=())
 
@@ -116,7 +160,7 @@ class ModelState:
 def create_model(manager, token, geometry_id, state):
     camera = Camera(transaction_manager=manager, **asdict(state.camera))
     return ModelState(transaction_manager=manager, token=token, geometry_id=geometry_id,
-                      camera=camera, hidden=tuple(sorted(state.visibility.hidden)))
+                      camera=camera, display=state.display.encode(), hidden=tuple(sorted(state.visibility.hidden)))
 
 
 def pose(camera):
@@ -152,7 +196,8 @@ def restore(scene, saved):
             prior = {tuple(k) for k in saved["unique_hidden"]}
             hidden.update(p.path for p in scene.parts if counts[p.labels] == 1 and p.labels in prior)
             camera = fit(scene, hidden, camera)
-    return ViewState(scene, camera, VisibilityState(frozenset(hidden)))
+    return ViewState(scene, camera, VisibilityState(frozenset(hidden)),
+                     display=Display.decode(saved.get("display") if isinstance(saved, dict) else None))
 
 
 class AssemblyView:
@@ -195,6 +240,7 @@ class AssemblyView:
         field = self.channel.field
         self.tools = field(g.TOOLS, tuple(tools) if parent is None else parent.tools.get())
         self.scene_tap = field(g.SCENE, scene)
+        self.display_tap = field(g.DISPLAY, Display.decode(record.display))
         self.camera_tap = field(g.CAMERA, pose(self.camera))
         self.visibility_tap = field(g.VISIBILITY, VisibilityState(frozenset(record.hidden)))
         self.selection_tap = field(g.SELECTION, frozenset(record.selected))
@@ -237,7 +283,7 @@ class AssemblyView:
             camera = Camera(transaction_manager=self.history, **asdict(pose(self.camera)))
             number = max((v.number for v in root.record.views), default=1) + 1
             child = ExtraViewState(transaction_manager=self.history, number=number, camera=camera,
-                                   hidden=self.record.hidden, selected=self.record.selected)
+                                   display=self.record.display, hidden=self.record.hidden, selected=self.record.selected)
             root.record.views = (*root.record.views, child)
 
     def release_view(self):
@@ -253,11 +299,15 @@ class AssemblyView:
 
     def projection(self):
         return ViewState(self.scene, self.camera_tap.get(), self.visibility_tap.get(),
-                         self.selection_tap.get())
+                         self.selection_tap.get(), self.display_tap.get())
 
     def model_changed(self, event):
         if self.closed or not self.record.present or not event.current_present:
             return
+        if "display" in event.changed_fields:
+            publish(self.display_tap, Display.decode(self.record.display))
+            if not self.timeline or not self.timeline.root.display_groups:
+                self.focus_on_navigation(event)
         if "views" in event.changed_fields:
             self.desk.sync_views(self)
         if any(field in event.changed_fields for field in ("views", "share_selection", "share_visibility", "share_camera")):
@@ -335,8 +385,31 @@ class AssemblyView:
         record = self.record
         if name in ("share-selection", "share-visibility", "share-camera"):
             return self.toggle_sharing(name)
-        if name == "select":
-            selected = tuple(sorted(self.paths.intersection(value)))
+        if name == "share-display":
+            return timeline.toggle_display_group(record, value)
+        if name == "display":
+            options = asdict(Display.decode(record.display))
+            if value in ("larger", "smaller"):
+                updated = options["label_size"] + (1 if value == "larger" else -1)
+                if not 6 <= updated <= 32:
+                    return
+                options["label_size"] = updated
+            elif value == "box":
+                options["box"] = (options["box"] + 1) % 3
+            elif type(options.get(value)) is bool:
+                options[value] = not options[value]
+            else:
+                raise ValueError("Unknown display option")
+            with self.history.begin():
+                record.display = Display(**options).encode()
+                if timeline:
+                    timeline.apply_display(record, timeline.root.display_groups)
+            return
+        if name in ("select", "pick"):
+            paths = self.paths.intersection(value)
+            if name == "pick" and len(paths) == 1 and paths.issubset(record.selected):
+                paths = set(record.selected) - paths
+            selected = tuple(sorted(paths))
             if selected != record.selected:
                 with self.history.begin():
                     self.set_parts("selected", selected)
@@ -394,6 +467,7 @@ class AssemblyView:
         counts = Counter(p.labels for p in self.scene.parts)
         self.store.write(self.address, JSON, {
             "tools": list(self.tools.get()),
+            "display": list(self.record.current.display) if self.record.present else list(asdict(self.display_tap.get()).values()),
             "revision": self.scene.revision, "camera": asdict(camera),
             "hidden": [list(k) for k in sorted(hidden)],
             "unique_hidden": [list(p.labels) for p in self.scene.parts

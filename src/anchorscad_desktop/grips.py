@@ -10,7 +10,7 @@ from grip_core import BaseTap, Grip, GripRegistry
 from grip_core.core.interfaces import GripContext
 
 from .scene import Scene
-from .view_state import CameraState, Instance, VisibilityState
+from .view_state import Display, CameraState, Instance, VisibilityState
 
 if TYPE_CHECKING:
     from gryth_pyrolyze.check_menu import CheckMenu
@@ -64,10 +64,12 @@ REGISTRY = GripRegistry()
 define_grip = partial(REGISTRY.add, scope="anchorscad")
 VIEW: Grip[ViewChannel | None] = define_grip("View", value_type=ViewChannel)
 SCENE: Grip[Scene | None] = define_grip("Scene", value_type=Scene)
+DISPLAY: Grip[Display | None] = define_grip("Display", value_type=Display)
 CAMERA: Grip[CameraState | None] = define_grip("Camera", value_type=CameraState)
 VISIBILITY: Grip[VisibilityState | None] = define_grip("Visibility", value_type=VisibilityState)
 SELECTION: Grip[frozenset[Instance]] = define_grip("Selection", frozenset())
 TOOLS: Grip[Tools] = define_grip("Tools", (10, 42, False))
+DISPLAY_SHARING: Grip[tuple[str, ...]] = define_grip("DisplaySharing", ())
 SHARING: Grip[Sharing] = define_grip("Sharing", (False, False, False, False))
 
 GROUP: Grip[int] = define_grip("Group", 0)
@@ -106,7 +108,7 @@ THEME_COLORS: Grip[Mapping[str, str] | None] = object_grip("THEME_COLORS", scope
 class ViewTap(BaseTap):
     def __init__(self):
         self.parameter = VIEW
-        super().__init__(provides=(SCENE, CAMERA, VISIBILITY, SELECTION, TOOLS, SHARING),
+        super().__init__(provides=(SCENE, DISPLAY, CAMERA, VISIBILITY, SELECTION, TOOLS, SHARING),
                          destination_param_grips=(VIEW,))
 
     def destinations(self):

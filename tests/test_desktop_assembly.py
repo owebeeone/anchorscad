@@ -487,3 +487,94 @@ def test_destination_parameter_routes_shared_grips(workspace, tmp_path):
     finally:
         for context, param in zip(contexts, params):
             context.get_grip_home_context().unregister_tap(param)
+
+def test_pick_removes_only_the_clicked_part(tmp_path, desk):
+    view = AssemblyView(load_scene(SAMPLE), desk, tmp_path)
+    first, second = (p.path for p in view.scene.parts[:2])
+    view.command("select", (first, second))
+    view.command("pick", (second,))
+    desk.delivery.drain()
+    assert view.projection().selected == {first}
+    view.command("select", (first,))
+    desk.delivery.drain()
+    assert view.projection().selected == {first}
+    view.command("pick", ())
+    desk.delivery.drain()
+    assert not view.projection().selected
+    view.close()
+
+
+def test_workspace_display_groups(workspace, tmp_path):
+    d = workspace
+    a = d.files[SAMPLE].loaded["main"][0]
+    def load(name):
+        path = tmp_path / name
+        path.write_bytes(SAMPLE.read_bytes())
+        d.load(path)
+        d.delivery.drain()
+        return d.files[path].loaded["main"][0]
+
+    b = load("second.3mf")
+    a.new_view()
+    d.delivery.drain()
+    child = next(iter(a.children.values()))[0]
+    a.command("display", "wireframe")
+    b.command("display", "axes")
+    b.command("zoom", 1)
+    a.command("share-display", "mesh")
+    d.delivery.drain()
+    assert all(v.projection().display.wireframe for v in (a, b, child))
+    assert b.projection().display.axes and not a.projection().display.axes
+    b.command("undo")
+    d.delivery.drain()
+    assert not d.timeline.display_sharing.get()
+    assert not b.projection().display.wireframe and a.projection().display.wireframe
+    b.command("redo")
+    child.command("display", "box")
+    child.command("display", "perspective")
+    d.delivery.drain()
+    assert b.projection().display.box == 1 and not b.projection().display.perspective
+    child.command("share-display", "projection")
+    b.command("share-display", "axes")
+    a.command("display", "larger")
+    d.delivery.drain()
+    assert b.projection().camera != a.projection().camera
+    assert a.projection().display == b.projection().display == child.projection().display
+    assert a.projection().display.perspective and b.projection().display.label_size == 10
+    c = load("third.3mf")
+    assert c.projection().display == a.projection().display
+    c.command("share-display", "mesh")
+    c.command("display", "cull")
+    c.command("display", "ticks")
+    d.delivery.drain()
+    assert c.projection().display.cull and not a.projection().display.cull
+    assert not a.projection().display.ticks
+
+
+def test_shared_settings_restore_on_different_file(tmp_path):
+    import pyrolyze
+    from anchorscad_desktop.workspace import ViewerDesk
+    other = tmp_path / "other.3mf"
+    other.write_bytes(SAMPLE.read_bytes())
+    for path in (SAMPLE, other):
+        desk = ViewerDesk(tmp_path / "restore")
+        try:
+            desk.load(path)
+            desk.delivery.drain()
+            view = desk.files[path].loaded["main"][0]
+            if path == SAMPLE:
+                view.command("display", "wireframe")
+                view.command("display", "axes")
+                view.command("share-display", "axes")
+                view.command("display", "larger")
+                view.command("share-display", "projection")
+                view.command("display", "perspective")
+            else:
+                display = view.projection().display
+                assert display.axes and display.perspective and display.label_size == 10
+                assert not display.wireframe
+                assert set(desk.timeline.display_sharing.get()) == {"axes", "projection"}
+                assert not desk.timeline.manager.can_undo()
+        finally:
+            desk.finish()
+            asyncio.run(desk.shutdown())
