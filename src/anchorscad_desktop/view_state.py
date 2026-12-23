@@ -226,7 +226,8 @@ class AssemblyView:
         if self.timeline:
             self.history = self.timeline.manager
             if record is None:
-                record = self.timeline.attach(source, token, initial)
+                record = self.timeline.attach(
+                    source, token, initial, has_saved_display=isinstance(saved, dict) and "display" in saved)
         else:
             self.history = UndoRedoManager(notification_queue=desk.delivery.post)
             record = create_model(self.history, token, scene.revision, initial)
@@ -301,9 +302,28 @@ class AssemblyView:
         return ViewState(self.scene, self.camera_tap.get(), self.visibility_tap.get(),
                          self.selection_tap.get(), self.display_tap.get())
 
+    def replace_geometry(self, key):
+        """Preserve parts by unique label. Python region indices can change order."""
+        old = self.timeline.geometry[self.record.geometry_id]
+        new = self.timeline.geometry[key]
+        counts = Counter(p.labels for p in old.parts)
+        counts_new = Counter(p.labels for p in new.parts)
+        prior = {p.labels: p.path for p in old.parts if counts[p.labels] == counts_new[p.labels] == 1}
+        for record in (self.record, *self.record.views):
+            record.hidden = tuple(sorted(p.path for p in new.parts
+                                         if (prior[p.labels] in record.hidden if p.labels in prior else not p.printable)))
+            record.selected = tuple(sorted(p.path for p in new.parts if prior.get(p.labels) in record.selected))
+        self.record.geometry_id = key
+
     def model_changed(self, event):
         if self.closed or not self.record.present or not event.current_present:
             return
+        if "geometry_id" in event.changed_fields:
+            scene = self.timeline.geometry[self.record.geometry_id]
+            for view in (self, *(child for child, _ in self.children.values())):
+                view.scene = scene
+                view.paths = frozenset(p.path for p in scene.parts)
+                publish(view.scene_tap, scene)
         if "display" in event.changed_fields:
             publish(self.display_tap, Display.decode(self.record.display))
             if not self.timeline or not self.timeline.root.display_groups:
@@ -387,6 +407,15 @@ class AssemblyView:
             return self.toggle_sharing(name)
         if name == "share-display":
             return timeline.toggle_display_group(record, value)
+        if name == "set-display":
+            if not isinstance(value, Display):
+                raise TypeError("Expected Display settings")
+            if value != Display.decode(record.display):
+                with self.history.begin():
+                    record.display = value.encode()
+                    if timeline:
+                        timeline.apply_display(record, timeline.root.display_groups, edited=True)
+            return
         if name == "display":
             options = asdict(Display.decode(record.display))
             if value in ("larger", "smaller"):
@@ -400,11 +429,7 @@ class AssemblyView:
                 options[value] = not options[value]
             else:
                 raise ValueError("Unknown display option")
-            with self.history.begin():
-                record.display = Display(**options).encode()
-                if timeline:
-                    timeline.apply_display(record, timeline.root.display_groups)
-            return
+            return self.command("set-display", Display(**options))
         if name in ("select", "pick"):
             paths = self.paths.intersection(value)
             if name == "pick" and len(paths) == 1 and paths.issubset(record.selected):

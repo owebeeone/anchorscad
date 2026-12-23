@@ -4,12 +4,16 @@ import numpy as np
 
 VERTEX = """
 #version 330
-in vec3 position;
+in vec3 position, vertex_colour;
+uniform bool use_vertex_colour;
+uniform vec3 material_colour;
+out vec3 pigment;
 uniform mat3 basis;
 uniform float inverse_distance;
 uniform vec3 centre, scale;
 out vec3 eye;
 void main() {
+    pigment = use_vertex_colour ? vertex_colour : material_colour;
     eye = basis * (position - centre);
     float w = 1.0 - eye.z * inverse_distance;
     gl_Position = vec4(eye * scale, w);
@@ -20,7 +24,8 @@ void main() {
 FRAGMENT = """
 #version 330
 in vec3 eye;
-uniform vec3 pigment, identity;
+in vec3 pigment;
+uniform vec3 identity;
 uniform bool selected, lines;
 layout(location=0) out vec4 colour;
 layout(location=1) out vec4 pick;
@@ -51,7 +56,6 @@ void main() {
 class Renderer:
     def __init__(self, scene):
         self.context = gl.create_standalone_context(require=330)
-        self.scene = scene
         self.frame = None
         self.resources = []
         with self.context as ctx:
@@ -60,15 +64,29 @@ class Renderer:
             self.strokes = ctx.buffer(reserve=4096, dynamic=True)
             self.lines = ctx.vertex_array(self.guide, [(self.strokes, "3f", "position")])
             self.resources.extend((self.lines, self.strokes, self.guide))
+        self.mesh_resources = []
+        self.set_scene(scene)
+
+    def set_scene(self, scene):
+        with self.context as ctx:
+            for resource in self.mesh_resources:
+                resource.release()
+            self.mesh_resources.clear()
             self.arrays = {}
             for part in scene.parts:
                 mesh = part.mesh
                 if mesh not in self.arrays:
                     points = ctx.buffer(mesh.vertices.astype("f4").tobytes())
                     indices = ctx.buffer(mesh.faces.astype("u4").tobytes())
-                    array = ctx.vertex_array(self.program, [(points, "3f", "position")], indices)
+                    attributes = [(points, "3f", "position")]
+                    if mesh.colours is not None:
+                        colours = ctx.buffer(mesh.colours.tobytes())
+                        self.mesh_resources.append(colours)
+                        attributes.append((colours, "3f1", "vertex_colour"))
+                    array = ctx.vertex_array(self.program, attributes, indices)
                     self.arrays[mesh] = array
-                    self.resources.extend((array, indices, points))
+                    self.mesh_resources.extend((array, indices, points))
+        self.scene = scene
         self.bounds = [(p.mesh.vertices.min(axis=0), p.mesh.vertices.max(axis=0))
                        for p in scene.parts]
         self.depth = max(float(abs(p.mesh.vertices).max()) for p in scene.parts)
@@ -82,6 +100,8 @@ class Renderer:
             self.frame = None
 
     def render(self, state, width, height):
+        if state.scene is not self.scene:
+            self.set_scene(state.scene)
         with self.context as ctx:
             # Supersample small windows while bounding readback cost on larger displays.
             self.samples = 2 if width * height <= 950_000 else 1
@@ -115,7 +135,8 @@ class Renderer:
                 if part.path in state.visibility.hidden:
                     continue
                 rgb = bytes.fromhex(part.material.colour[1:])
-                self.program["pigment"].value = tuple(c/255 for c in rgb)
+                self.program["material_colour"].value = tuple(c/255 for c in rgb)
+                self.program["use_vertex_colour"].value = part.mesh.colours is not None
                 self.program["identity"].value = tuple(c/255 for c in index.to_bytes(3, "little"))
                 self.program["selected"].value = part.path in state.selected
                 self.arrays[part.mesh].render()
@@ -176,7 +197,7 @@ class Renderer:
     def close(self):
         with self.context:
             self.release_frame()
-            for resource in self.resources:
+            for resource in (*self.mesh_resources, *self.resources):
                 resource.release()
             self.program.release()
         self.context.release()

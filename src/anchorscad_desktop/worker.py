@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import traceback
 
 from .discovery import Document, Model, discover
 
@@ -29,7 +30,8 @@ def encode(scene):
 
     return dict(name=scene.name, revision=scene.revision, parts=[
         dict(path=p.path, labels=p.labels, printable=p.printable, material=vars(p.material),
-             vertices=buffer(p.mesh.vertices), faces=buffer(p.mesh.faces)) for p in scene.parts
+             vertices=buffer(p.mesh.vertices), faces=buffer(p.mesh.faces),
+            colours=buffer(p.mesh.colours) if p.mesh.colours is not None else None) for p in scene.parts
     ])
 
 
@@ -42,7 +44,8 @@ def decode(path, data):
 
     parts = tuple(mesh_part(p["path"][0], p["labels"][0], Material(**p["material"]),
                             array(p["vertices"], np.float64), array(p["faces"], np.uint32),
-                            p["printable"]) for p in data["parts"])
+                            p["printable"], array(p["colours"], np.uint8) if p.get("colours") is not None else None)
+                  for p in data["parts"])
     if not parts or not any(p.printable for p in parts):
         raise ValueError("Expected printable solid geometry")
     return Scene(path, data["name"], parts, data["revision"])
@@ -74,9 +77,19 @@ def serve():
                     raise
             response = {"result": result}
         except (Exception, SystemExit) as exc:
-            response = {"error": f"{type(exc).__name__}: {exc}"}
+            response = {"error": f"{type(exc).__name__}: {exc}", "traceback": traceback.format_exc()}
         output.write(json.dumps(response, allow_nan=False).encode() + b"\n")
         output.flush()
+
+
+class PythonFailure(ValueError):
+    """Keep the full local diagnostic separate from the short API error."""
+
+    def __init__(self, message, traceback_text, output):
+        super().__init__(message)
+        self.report = traceback_text
+        if output:
+            self.report += "\n\nPython output\n" + output
 
 
 class PythonWorker:
@@ -113,16 +126,21 @@ class PythonWorker:
             except BrokenPipeError:
                 reply = b""
         if not reply:
-            self.log.seek(max(0, self.log.tell() - 1500))
-            detail = self.log.read().decode(errors="replace")
-            raise ValueError(f"{self.python} stopped. Check the interpreter and its dependencies. {detail}")
+            detail = self.output()
+            raise PythonFailure(f"{self.python} stopped. Check the interpreter and its dependencies. {detail[-1500:]}",
+                                "Python stopped before replying.", detail)
         data = json.loads(reply)
         if "error" in data:
             hint = ""
             if data["error"].startswith("ModuleNotFoundError"):
                 hint = "\nChoose an environment containing this module and the model dependencies."
-            raise ValueError(f"{self.python}\n{data['error']}{hint}")
+            raise PythonFailure(f"{self.python}\n{data['error']}{hint}",
+                                data["traceback"] + hint, self.output())
         return data["result"]
+
+    def output(self):
+        self.log.seek(0)
+        return self.log.read().decode(errors="replace")
 
     def scene(self, index, example):
         return decode(self.doc.path, self.request(index=index, example=example))

@@ -7,13 +7,17 @@ from pyrolyze_qt6.extensions.inspection import Action, ImageView, Outline, Row
 from .render import Renderer
 
 
-def viewport(state, position, command, open_tool, set_option, background, availability, theme, title):
+def viewport(state, position, command, open_tool, set_option, background, availability, theme, title, notice=None):
     def viewport_command(name, value=None):
         # The provider reports a click as select. Keep explicit Parts selections idempotent.
         return command("pick" if name == "select" else name, value)
 
+    busy, feedback = notice or (False, "")
     actions = (
         Action("Open", partial(open_tool, "open")),
+        *((Action("Reloading..." if busy else "Reload", partial(open_tool, "reload"), enabled=not busy,
+                  tooltip="Run this Python file again with the same interpreter"),)
+          if state.scene.file.suffix.lower() == ".py" else ()),
         Action("Models", partial(open_tool, "anchorscad.explorer")),
         Action("Parts", partial(open_tool, "parts")),
         Action("Viewer Settings", partial(open_tool, "display")),
@@ -28,10 +32,13 @@ def viewport(state, position, command, open_tool, set_option, background, availa
                tooltip="Move this model beside the other main tabs"),
     )
     count = len(state.scene.parts) - len(state.visibility.hidden)
+    caption = f"{state.scene.name}   /   {count} visible" if title else ""
+    # Older Qt providers can still show feedback in the title badge.
+    overlay = {"toast": feedback} if hasattr(ImageView, "toast") else {}
     return ImageView(
         name="assembly", state=state, renderer=partial(Renderer, state.scene), command=viewport_command,
         actions=actions, position=position, on_position=set_option, theme=theme,
-        background=background, title=f"{state.scene.name}   /   {count} visible" if title else "",
+        background=background, title=caption if overlay else feedback or caption, **overlay,
         message="" if count else "All parts hidden · Restore all", filename=state.scene.file.stem + ".png",
     )
 

@@ -11,7 +11,7 @@ from pyrolyze_qt6.extensions.inspection import SurfaceBinding, inspection
 
 from .grips import (
     use_grip,
-    DISPLAY_SHARING, DISPLAY, CAMERA, COMMAND, GROUP, HISTORY, IS_VIEW, MOUNT, NAVIGATE, PALETTE, SCENE, SELECTION,
+    RELOAD_STATUS, DISPLAY_SHARING, DISPLAY, CAMERA, COMMAND, GROUP, HISTORY, IS_VIEW, MOUNT, NAVIGATE, PALETTE, SCENE, SELECTION,
     SET_OPTION, SHARING, SHARING_MENU, THEME_COLORS, TITLE, TOOLS, VIEW, VISIBILITY,
 )
 from .widgets import parts, viewport
@@ -66,6 +66,7 @@ def assembly_tab():
         colors = use_grip(THEME_COLORS)
         mode = use_grip(TOOLS)
         title = use_grip(TITLE)
+        notices = use_grip(RELOAD_STATUS)
         theme = use_grip(PALETTE)
         if camera is None or colors is None:
             return
@@ -73,7 +74,7 @@ def assembly_tab():
         if display is None:
             return
         state = ViewState(scene, camera, visibility, selection, display)
-        spec = viewport(state, mode, command, open_tool, choose, colors[BACKGROUND], availability, theme, title)
+        spec = viewport(state, mode, command, open_tool, choose, colors[BACKGROUND], availability, theme, title, (notices or {}).get(scene.file))
         inspection(owner, spec)
     else:
         mode = use_grip(GROUP)
@@ -173,6 +174,8 @@ def plugin(keys, *, desk, view, prefix, label):
     def navigate(name):
         if name == "display":
             return desk.open(ToolLink(prefix + ".display"))
+        if name == "reload":
+            return desk.manage("request-reload", view.scene.file)
         if name == "new-view":
             return view.new_view()
         if name == "compare":

@@ -572,9 +572,51 @@ def test_shared_settings_restore_on_different_file(tmp_path):
             else:
                 display = view.projection().display
                 assert display.axes and display.perspective and display.label_size == 10
-                assert not display.wireframe
+                assert display.wireframe  # Inherited once, even with mesh sharing off.
                 assert set(desk.timeline.display_sharing.get()) == {"axes", "projection"}
                 assert not desk.timeline.manager.can_undo()
+        finally:
+            desk.finish()
+            asyncio.run(desk.shutdown())
+
+
+def test_unlinked_display_defaults_and_model_override(tmp_path):
+    import pyrolyze
+    from anchorscad_desktop.workspace import ViewerDesk
+    from anchorscad_desktop.view_state import fit
+
+    second, third = (tmp_path / name for name in ("second.3mf", "third.3mf"))
+    for path in (second, third):
+        path.write_bytes(SAMPLE.read_bytes())
+    for restart in (False, True):
+        desk = ViewerDesk(tmp_path / "defaults")
+
+        def load(path):
+            desk.load(path)
+            desk.delivery.drain()
+            return desk.files[path].loaded["main"][0]
+
+        try:
+            if not restart:
+                a = load(SAMPLE)
+                a.command("display", "axes")
+                a.command("display", "larger")
+                a.command("zoom", 2)
+                b = load(second)
+                assert b.projection().display == a.projection().display
+                assert b.projection().camera == fit(b.scene, set())
+                b.command("display", "axes")
+                b.command("display", "box")
+                b.command("undo")
+                desk.delivery.drain()
+                assert a.projection().display.axes and not b.projection().display.axes
+            else:
+                a = load(SAMPLE)
+                assert a.projection().display.axes
+                c = load(third)
+                assert not c.projection().display.axes
+                assert c.projection().display.label_size == 10 and c.projection().display.box == 0
+                assert desk.timeline.display_sharing.get() == ()
         finally:
             desk.finish()
             asyncio.run(desk.shutdown())

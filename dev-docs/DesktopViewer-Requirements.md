@@ -187,3 +187,13 @@ Switch tabs and compare the pinned original and preview at the same camera.
 Discard must leave the source unchanged. Apply must check the pinned
 revision at commit time, update only that target and undo in one step.
 Change the source before applying and verify the stale preview is rejected.
+
+### Backlog — Open additional Python models through MCP
+
+- [ ] Let a connected client request another AnchorSCAD or Python OpenSCAD
+  file in the running viewer. Let the user approve a file or project folder
+  and its interpreter in the viewer. Keep execution permissions separate
+  from mesh access and reject paths outside the approved scope.
+- [ ] Verify that a viewer launched with Coupling can open Anton Fit using
+  the workzone virtual environment without restarting or losing other views.
+  Verify that declining the request leaves the workspace unchanged.

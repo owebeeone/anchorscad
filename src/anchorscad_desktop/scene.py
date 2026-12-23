@@ -22,6 +22,7 @@ class Material:
 class Mesh:
     vertices: np.ndarray
     faces: np.ndarray
+    colours: np.ndarray | None = None  # Packed RGB bytes per vertex, when nonuniform.
 
 
 @dataclass(frozen=True)
@@ -174,13 +175,18 @@ def split_build(scene):
     return result
 
 
-def mesh_part(key, label, material, vertices, faces, printable=True):
+def mesh_part(key, label, material, vertices, faces, printable=True, colours=None):
     vertices = np.ascontiguousarray(vertices, dtype=float)
     faces = np.ascontiguousarray(faces, dtype=np.uint32)
     if not faces.size or not np.isfinite(vertices).all() or faces.max() >= len(vertices):
         raise ValueError(f"Invalid triangles in {label}")
     vertices.flags.writeable = faces.flags.writeable = False
-    return Part((key,), (label,), material, Mesh(vertices, faces), printable)
+    if colours is not None:
+        if colours.shape != vertices.shape or colours.dtype != np.uint8:
+            raise ValueError(f"Invalid vertex colours in {label}")
+        colours = np.ascontiguousarray(colours)
+        colours.flags.writeable = False
+    return Part((key,), (label,), material, Mesh(vertices, faces, colours), printable)
 
 
 def load_stl(filename):
@@ -230,17 +236,26 @@ def python_scene(doc, index, example):
         mesh = solid.to_mesh64()
         values = mesh.vert_properties
         colour = "#95A4B7"
+        colours = None
         if values.shape[1] >= 10:
             rgb = np.rint(255 * np.clip(values[:, 6:9], 0, 1)).astype(np.uint8)
             if np.all(rgb == rgb[0]):
                 colour = "#" + rgb[0].tobytes().hex()
+            else:
+                # The Parts panel needs one swatch even for a multicoloured mesh.
+                colours = np.ascontiguousarray(rgb)
+                codes = colours.view("V3").ravel()
+                unique, counts = np.unique(codes, return_counts=True)
+                colour = "#" + unique[counts.argmax()].tobytes().hex()
         title = name or model.getMetadataName() or label
         identity = name or "Unassigned", colour, printable
         mat = Material(0, palette.setdefault(identity, len(palette)), identity[0], colour)
-        part = mesh_part(f"region-{i}", str(title), mat, values[:, :3], mesh.tri_verts, printable)
+        part = mesh_part(f"region-{i}", str(title), mat, values[:, :3], mesh.tri_verts, printable, colours)
         digest.update(repr((part.labels, mat, printable)).encode())
         digest.update(part.mesh.vertices)
         digest.update(part.mesh.faces)
+        if colours is not None:
+            digest.update(colours)
         parts.append(part)
     if not any(p.printable for p in parts):
         raise ValueError(f"{label} produced no printable 3D solids")

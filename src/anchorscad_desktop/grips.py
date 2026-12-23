@@ -74,8 +74,11 @@ SHARING: Grip[Sharing] = define_grip("Sharing", (False, False, False, False))
 
 GROUP: Grip[int] = define_grip("Group", 0)
 IS_VIEW: Grip[bool] = define_grip("IsView", False)
+MCP_STATUS: Grip[tuple[bool, bool, str]] = define_grip("McpStatus", (False, False, "Off"))
 TITLE: Grip[bool] = define_grip("Title", True)
 HISTORY: Grip[tuple[bool, bool]] = define_grip("History", (False, False))
+RELOAD_STATUS: Grip[dict[Path, tuple[bool, str]]] = define_grip("ReloadStatus", value_type=dict)
+RELOAD_REPORT: Grip[str] = define_grip("ReloadReport", "")
 CATALOG: Grip[Catalog] = define_grip("Catalog", ())
 LIMIT: Grip[Limit | None] = define_grip("Limit", value_type=tuple)
 
@@ -85,6 +88,7 @@ def object_grip(name: str, *, scope: str = "anchorscad") -> Grip[Any]:
     return REGISTRY.find_or_add(name, scope=scope, value_type=object)
 
 
+TOGGLE_MCP: Grip[Callable | None] = object_grip("ToggleMcp")
 MOUNT: Grip[SurfaceBinding | None] = object_grip("Mount")
 SHARING_MENU: Grip[CheckMenu | None] = object_grip("SharingMenu")
 PANEL: Grip[CatalogPanel | None] = object_grip("Panel")

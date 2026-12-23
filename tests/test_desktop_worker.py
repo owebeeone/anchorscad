@@ -63,6 +63,25 @@ MODEL = Cube(local.LENGTH)
         desk.load(path, trusted=True, python=env)
         first = desk.files[path]
         old_view, _ = first.loaded[first.selected]
+        previous = first.worker
+        original = path.read_text()
+        path.write_text("bad python!")
+        with pytest.raises(ValueError, match="SyntaxError"):
+            desk.reload_python(path)
+        assert first.worker is previous and previous.process.poll() is None
+        path.write_text(original.replace("local.LENGTH", "local.LENGTH + 5"))
+        desk.choose_python = lambda *_: pytest.fail("Reload prompted for Python")
+        desk.manage("reload", path)
+        assert first.worker.python == python and previous.process.poll() is not None
+        assert first.loaded[first.selected][0] is old_view
+        desk.delivery.drain()
+        assert old_view.scene.parts[0].mesh.vertices.max() == 19
+        assert desk.timeline.manager.undo()
+        desk.delivery.drain()
+        assert old_view.scene.parts[0].mesh.vertices.max() == 14
+        assert desk.timeline.manager.redo()
+        desk.delivery.drain()
+        assert old_view.scene.parts[0].mesh.vertices.max() == 19
         with pytest.raises(ValueError, match="only_in_model_venv"):
             desk.load(path, trusted=True, python=sys.executable)
         assert desk.files[path] is first and not old_view.closed
@@ -101,3 +120,79 @@ PYTHONOPENSCAD_MODELS = [flaky]
     path.write_text("answer = 42")
     with pytest.raises(ValueError, match="No AnchorSCAD shapes"):
         PythonWorker(path, trust_python=True)
+
+
+def test_reload_error_tab(tmp_path):
+    import subprocess
+    script = """
+import sys
+from pathlib import Path
+from anchorscad_desktop.desktop import desktop
+from PySide6.QtWidgets import QApplication, QPushButton
+from PySide6.QtCore import QTimer
+base = Path(sys.argv[1])
+path = base / 'demo.py'
+path.write_text('from pythonopenscad import Cube; MODEL = Cube(12)')
+with desktop(path, directory=base/'state', trust_python=True) as (desk, root):
+    def steps():
+        yield
+        yield
+        source = desk.files[path]
+        view = source.loaded[source.selected][0]
+        scene = view.scene
+        def canvas_toast():
+            return next(w.spec.toast for w in QApplication.allWidgets()
+                        if w.isVisible() and hasattr(w, 'renderer') and hasattr(w, 'spec'))
+        for size, expected in [(12, 'geometry unchanged'), (8, 'geometry updated')]:
+            path.write_text(f'from pythonopenscad import Cube; MODEL = Cube({size})')
+            next(w for w in QApplication.allWidgets()
+                 if isinstance(w, QPushButton) and w.text() == 'Reload').click()
+            assert desk.reload_status.get()[path][0]
+            yield
+            while desk.reload_status.get()[path][0]:
+                yield
+            yield
+            assert expected in canvas_toast(), canvas_toast()
+            assert canvas_toast().startswith("Reloaded in ") and " seconds" in canvas_toast()
+        for _ in range(19):
+            yield
+        assert not canvas_toast()
+        scene = view.scene
+        path.write_text('x = 1\\nMODEL = (')
+        next(w for w in QApplication.allWidgets()
+             if isinstance(w, QPushButton) and w.text() == 'Reload').click()
+        yield
+        yield
+        def report():
+            box, = [w for w in QApplication.allWidgets()
+                    if w.objectName() == 'anchorscad.reload-report' and w.isVisible()]
+            assert box.isReadOnly()
+            return box
+        text = report().toPlainText()
+        assert 'demo.py' in text and 'line 2' in text and 'MODEL = (' in text and 'SyntaxError' in text, text
+        path.write_text("print('diagnostic'*2000)\\nraise RuntimeError('builder failed')")
+        desk.manage('reload', path)
+        yield
+        yield
+        text = report().toPlainText()
+        assert 'RuntimeError: builder failed' in text and 'diagnostic'*2000 in text
+        assert 'SyntaxError' not in text and report().verticalScrollBar().maximum() > 0
+        assert view.scene is scene and not view.closed and not desk.errors
+    sequence = steps()
+    results = []
+    def tick():
+        try:
+            next(sequence)
+        except BaseException as exc:
+            results.append(exc)
+            root.host.app.quit()
+    timer = QTimer()
+    timer.timeout.connect(tick)
+    timer.start(300)
+    desk.host.module.run(root, desk.host, 20)
+    timer.stop()
+    if not isinstance(results[0], StopIteration):
+        raise results[0]
+"""
+    subprocess.run([sys.executable, "-c", script, str(tmp_path)], timeout=45, check=True,
+                   env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})

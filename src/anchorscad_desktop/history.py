@@ -20,7 +20,7 @@ class DocumentState:
 
 @undoable
 class WorkspaceState:
-    shared_display: tuple = managed(default=())
+    global_display: tuple = managed(default=())
     display_groups: tuple[str, ...] = managed(default=())
     documents: tuple[DocumentState, ...] = managed(default=())
     colors: tuple[tuple[str, str, str], ...] = managed(default=())
@@ -55,7 +55,7 @@ class Timeline:
         self.timer = single_shot(self.flush)
         self.subscriptions = []
 
-    def attach(self, source, token, state):
+    def attach(self, source, token, state, *, has_saved_display=False):
         """Register resources once. A new load gets a distinct lifetime ID."""
         self.flush()
         self.sources[source.id] = source
@@ -63,8 +63,10 @@ class Timeline:
         self.geometry[geometry_id] = state.scene
 
         groups = self.root.display_groups if self.ready else self.display_sharing.get()
-        shared = Display.decode(self.root.shared_display) if self.ready else self.initial_display
-        state = replace(state, display=state.display.merge(shared, groups))
+        shared = Display.decode(self.root.global_display) if self.ready else self.initial_display
+        # New models inherit all preferences once. Only linked fields follow later edits.
+        display = state.display.merge(shared, groups) if has_saved_display else shared
+        state = replace(state, display=display)
 
         def add():
             model = create_model(self.manager, token, geometry_id, state)
@@ -85,7 +87,7 @@ class Timeline:
         if not self.ready:
             source.record, model = add()
             self.root = WorkspaceState(transaction_manager=self.manager, documents=(source.record,),
-                                       display_groups=groups, shared_display=shared.encode(),
+                                       display_groups=groups, global_display=shared.encode(),
                                        colors=self.desk.appearance.get().color_overrides)
             self.manager.initialize(self.root)
             self.ready = True
@@ -96,6 +98,17 @@ class Timeline:
                 source.record, model = add()
         self.watch(source)
         return model
+
+    def replace_geometry(self, source, scenes):
+        changed = [(source.loaded[k][0], scene) for k, scene in scenes.items()
+                   if self.geometry[source.loaded[k][0].record.geometry_id].revision != scene.revision]
+        if not changed:
+            return
+        with self.manager.begin():
+            for view, scene in changed:
+                key = uuid4().hex
+                self.geometry[key] = scene
+                view.replace_geometry(key)
 
     def watch(self, source):
         if source.id not in self.documents:
@@ -127,14 +140,15 @@ class Timeline:
                 yield model
                 yield from model.views
 
-    def apply_display(self, source, groups):
+    def apply_display(self, source, groups, *, edited=False):
         """Copy just the linked fields inside the caller's undo transaction."""
+        display = Display.decode(source.display)
+        # Linking adopts only the newly linked group. An edit remembers the whole view.
+        defaults = display if edited else Display.decode(self.root.global_display).merge(display, groups)
+        if defaults.encode() != self.root.global_display:
+            self.root.global_display = defaults.encode()
         if not groups:
             return
-        display = Display.decode(source.display)
-        shared = Display.decode(self.root.shared_display).merge(display, groups).encode()
-        if shared != self.root.shared_display:
-            self.root.shared_display = shared
         for record in self.display_records():
             if record.node_id == source.node_id:
                 continue
@@ -273,7 +287,7 @@ class Timeline:
         self.flush()
         if self.ready:
             self.desk.preferences.store.write(self.display_address, JSON, {
-                "groups": list(self.root.display_groups), "display": list(self.root.shared_display),
+                "groups": list(self.root.display_groups), "display": list(self.root.global_display),
             })
         self.closed = True
         self.timer.stop()

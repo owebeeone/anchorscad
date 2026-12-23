@@ -1,11 +1,13 @@
 """File lifetimes and per-model Gryth registrations for the Qt viewer."""
 import asyncio
 from dataclasses import dataclass, field
+from datetime import datetime
 from functools import partial
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
+from time import perf_counter
 from uuid import uuid4
 
 from glial import JSON, Scope, Store
@@ -20,9 +22,10 @@ from .discovery import Document, discover
 from .scene import Scene, load_scene, load_stl, split_build
 from .selection import model_keys, select_model
 from .view_state import AssemblyView, publish
+from .mcp_control import ViewerMCP
 from .history import Timeline, DocumentState
-from .grips import CATALOG, REGISTRY, ViewTap
-from .worker import PythonWorker, interpreter
+from .grips import CATALOG, REGISTRY, RELOAD_REPORT, RELOAD_STATUS, ViewTap
+from .worker import PythonFailure, PythonWorker, interpreter
 
 
 @dataclass(frozen=True)
@@ -91,7 +94,10 @@ class ViewerDesk(Desktop):
         self.view_tap = ViewTap()
         self.files = {}
         self.catalog = atom(CATALOG, initial=())
+        self.reload_status = atom(RELOAD_STATUS, initial={})
+        self.reload_report = atom(RELOAD_REPORT, initial='')
         self.preferences = _assembly.BackgroundPreferences(self, Store(self.directory))
+        self.mcp = ViewerMCP(self)
         self.timeline = Timeline(self)
         self.add(partial(_explorer.plugin, desk=self, preferences=self.preferences))
         self.add(partial(_settings.plugin, timeline=self.timeline, preferences=self.preferences))
@@ -127,6 +133,59 @@ class ViewerDesk(Desktop):
                 return self.show(path, current.selected)
         saved = self.remembered(path)
         source = read_source(path, python or saved.get("python"), trusted=trusted)
+        return self.install_source(source, saved, index)
+
+    def reload_notice(self, path, busy, text):
+        notice = (busy, text)
+        self.reload_status.set({**self.reload_status.get(), path: notice})
+
+        def clear():
+            if not self.stopping and self.reload_status.get().get(path) is notice:
+                self.reload_status.set({k: v for k, v in self.reload_status.get().items() if k != path})
+
+        if not busy and self.host is not None:
+            ui.defer(5000, clear)
+
+    def request_reload(self, path):
+        if self.reload_status.get().get(path, (False, ""))[0]:
+            return
+        source = self.files[path]
+        self.reload_notice(path, True, "Reloading " + path.name + "...")
+
+        def run():
+            if self.stopping or self.files.get(path) is not source:
+                return
+            self.manage("reload", path)
+
+        # Let Gryth paint the busy state before the synchronous Python build.
+        ui.defer(80, run)
+
+    def reload_python(self, path):
+        """A local Reload click authorizes one fresh run with this file's interpreter."""
+        source = self.files[path]
+        if source.worker is None:
+            raise ValueError("Reload requires a Python source")
+        self.timeline.flush()
+        fresh = read_source(path, source.worker.python, trusted=True)
+        # A removed model can still be referenced by undo. Keep the old catalog
+        # with its original document and use normal file replacement in that case.
+        if not source.loaded or source.choices.keys() - fresh.choices.keys():
+            selected = fresh.choices.get(source.selected)
+            return self.install_source(fresh, self.remembered(path), selected.index if selected else None)
+        try:
+            scenes = {key: fresh.scene(key) for key in source.loaded}
+            self.timeline.replace_geometry(source, scenes)
+        except BaseException:
+            fresh.close()
+            raise
+        old = source.worker
+        source.doc, source.choices, source.worker = fresh.doc, fresh.choices, fresh.worker
+        old.close()
+        self.remember_model(path, source.selected)
+        self.refresh_models()
+
+    def install_source(self, source, saved, index):
+        path = source.doc.path
         try:
             token = saved.get("model")
             if source.worker:
@@ -248,6 +307,8 @@ class ViewerDesk(Desktop):
         finally:
             source.close()
             del self.files[path]
+            if path in self.reload_status.get():
+                self.reload_status.set({k: v for k, v in self.reload_status.get().items() if k != path})
             if not replay and source.record is not None:
                 self.timeline.remove(source)
             self.refresh_models()
@@ -283,6 +344,62 @@ class ViewerDesk(Desktop):
                 raise ValueError(f"Could not open a second view: {result}")
             self.workbench.split(result.tab_id, region=region, edge="right")
 
+    def viewer_tab(self, view):
+        if view.parent:
+            tab = view.tab_id
+        else:
+            reg = view.source.loaded[view.token][1]
+            tool = reg.plugin.key.name + ".viewport"
+            tab = next((s.id for s in self.sessions.values() if s.tool_id == tool and self.live(s.id)), None)
+        if tab is None or not self.live(tab):
+            raise ValueError("Reopen the viewer tab first")
+        return tab
+
+    def float_view(self, view, detached):
+        tab = self.viewer_tab(view)
+        if bool(self._floating_host(tab)) != detached:
+            result = self.workbench.detach(tab) if detached else self.dock(tab)
+            if isinstance(result, Rejected):
+                raise ValueError(f"Cannot move viewer: {result}")
+        return self._floating_host(tab) is not None
+
+    def arrange_views(self, views, layout):
+        """Move existing tabs through public Gryth operations, splitting balanced subgroups."""
+        if not views or len(set(map(id, views))) != len(views):
+            raise ValueError("Select one or more distinct viewers")
+        if layout not in ("columns", "rows", "grid", "tabs"):
+            raise ValueError("Unknown layout")
+        tabs = [self.viewer_tab(view) for view in views]
+        if any(self._floating_host(tab) is not None for tab in tabs):
+            raise ValueError("Dock the detached viewer before arranging it")
+        bench = self.workbench
+
+        def check(result):
+            if isinstance(result, Rejected):
+                raise ValueError(f"Layout change rejected: {result}")
+
+        def region(tab):
+            return next(r.id for r in bench.presentation.regions if any(t.id == tab for t in r.tabs))
+
+        def divide(group, horizontal):
+            if len(group) < 2:
+                return
+            middle = (len(group) + 1) // 2
+            check(bench.split(group[middle], region=region(group[0]),
+                              edge="right" if horizontal else "below"))
+            next_axis = not horizontal if layout == "grid" else horizontal
+            divide(group[:middle], next_axis)
+            divide(group[middle:], next_axis)
+
+        # Regroup first so repeated requests don't leave nested empty panes.
+        for tab in tabs:
+            check(bench.move(tab, region="main"))
+        check(bench.select(tabs[0]))
+        if layout != "tabs":
+            divide(tabs, layout != "rows")
+        return dict(layout=layout, views=[dict(view_id=str(v.record.node_id), region=region(t))
+                                           for v, t in zip(views, tabs)])
+
     def compare(self, name):
         tab = next(t for t in self.sessions.values() if t.tool_id == name and self.live(t.id))
         return self.workbench.split(tab.id, region="main", edge="right")
@@ -300,6 +417,19 @@ class ViewerDesk(Desktop):
                 return self.timeline.navigate(action)
             if action == "settings":
                 return self.settings()
+            if action == "request-reload":
+                return self.request_reload(path)
+            if action == "reload":
+                def revisions():
+                    return {key: self.timeline.geometry[view.record.geometry_id].revision
+                            for key, (view, _) in self.files[path].loaded.items()}
+                before = revisions()
+                started = perf_counter()
+                result = self.reload_python(path)
+                elapsed = perf_counter() - started
+                outcome = "geometry updated" if before != revisions() else "geometry unchanged"
+                self.reload_notice(path, False, f"Reloaded in {elapsed:.2f} seconds  \u00b7  {outcome}")
+                return result
             if action == "show":
                 return self.show(path, token)
             if action == "unload":
@@ -319,6 +449,17 @@ class ViewerDesk(Desktop):
             if python is not None:
                 return self.load(path, python=python, trusted=True, replace=action == "change")
         except (Exception, SystemExit) as exc:
+            if action == "reload":
+                self.reload_notice(path, False, "Reload failed - see Reload errors")
+                from traceback import format_exc
+
+                detail = exc.report if isinstance(exc, PythonFailure) else format_exc()
+                self.reload_report.set(
+                    f"Reload failed   {datetime.now():%Y-%m-%d %H:%M:%S}\n"
+                    f"File: {path}\nPython: {self.remembered(path).get('python')}\n\n{detail}")
+                result = self.open(ToolLink(_explorer.RELOAD_ERRORS), region="main")
+                if not isinstance(result, Rejected):
+                    return result
             ui.warning("Could not open model", f"{path}\n{exc}")
 
     def choose_python(self, path, previous, change):
@@ -337,6 +478,7 @@ class ViewerDesk(Desktop):
             change = True
 
     def finish(self):
+        self.mcp.close()
         if self.timeline:
             self.timeline.close()
         for source in self.files.values():

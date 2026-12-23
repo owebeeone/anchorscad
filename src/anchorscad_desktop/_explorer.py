@@ -9,13 +9,25 @@ from gryth_pyrolyze.appearance import THEMES
 from gryth_pyrolyze.binding import Binding
 from gryth_pyrolyze.shell import Item, Mount
 from pyrolyze.api import ComponentRef, pyrolyze
+from pyrolyze_qt6.generated_library import PySide6UiLibrary as Q
 
 from .grips import (
     use_grip,
-    CATALOG, HISTORY, MANAGE, PANEL,
+    CATALOG, HISTORY, MANAGE, PANEL, RELOAD_REPORT, RELOAD_STATUS,
 )
 
 EXPLORER = "anchorscad.explorer"
+
+
+RELOAD_ERRORS = "anchorscad.reload-errors"
+
+
+@pyrolyze
+def reload_errors():
+    report = use_grip(RELOAD_REPORT)
+    Q.CQPlainTextEdit(objectName="anchorscad.reload-report", readOnly=True,
+                       plainText=report or "No Python reload errors this session.",
+                       styleSheet="font-family: Consolas, monospace; padding: 8px;")
 
 
 class CatalogPanel:
@@ -35,17 +47,18 @@ def explorer():
     if tab is None:
         return
     catalog = use_grip(CATALOG)
+    notices = use_grip(RELOAD_STATUS)
     action = use_grip(MANAGE)
     panel = use_grip(PANEL)
     availability = use_grip(HISTORY)
     if panel is None:
         return
-    owner = panel.present(tab, rows(catalog, action, availability))
+    owner = panel.present(tab, rows(catalog, action, availability, notices))
     view: ComponentRef[[object]] = tab.desk.host.module.panel
     view(owner)
 
 
-def rows(catalog, action, availability):
+def rows(catalog, action, availability, notices=None):
     items = [Item("open", "button", "Open file…", partial(action, "open"))]
     for name, enabled in zip(("undo", "redo"), availability):
         items.append(Item(name, "button", name.title(), partial(action, name), row="history", enabled=enabled))
@@ -55,6 +68,11 @@ def rows(catalog, action, availability):
         items.append(Item(key + "-path", "hint", str(path)))
         if python:
             items.append(Item(key + "-venv", "hint", str(python)))
+            busy, feedback = (notices or {}).get(path, (False, ""))
+            items.append(Item(key + "-reload", "button", "Reloading..." if busy else "Reload",
+                              partial(action, "request-reload", path), enabled=not busy))
+            if feedback and not busy:
+                items.append(Item(key + "-feedback", "hint", feedback))
             items.append(Item(key + "-change", "button", "Change Python…",
                               partial(action, "change", path)))
         for j, (token, label, loaded) in enumerate(entries):
@@ -78,10 +96,11 @@ def plugin(keys, *, desk, preferences):
                 atom(MANAGE, initial=seed.guard(desk.manage)),)
 
     return Plugin(keys.plugin("anchorscad.assembly"),
-                  tools={EXPLORER: Tool("Models", views={"qt6": explorer}, role="crew", tab_taps=seeds)},
+                  tools={EXPLORER: Tool("Models", views={"qt6": explorer}, role="crew", tab_taps=seeds),
+                         RELOAD_ERRORS: Tool("Reload errors", views={"qt6": reload_errors}, role="browser")},
                   commands={"anchorscad.open": Command("Open file", lambda _: desk.manage("open"))},
                   theme_colors={BACKGROUND: ThemeColor(
                       "3D viewport background", {key: theme.canvas for key, theme in THEMES.items()}
                   )},
-                  root_taps=lambda _: (desk.view_tap, desk.catalog, desk.timeline.availability,
-                                       desk.timeline.display_sharing, preferences.title))
+                  root_taps=lambda _: (desk.view_tap, desk.catalog, desk.reload_status, desk.reload_report, desk.timeline.availability,
+                                       desk.timeline.display_sharing, desk.mcp.status, preferences.title))

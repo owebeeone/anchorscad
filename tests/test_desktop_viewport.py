@@ -652,3 +652,44 @@ def test_axes_respect_mesh_depth():
             assert not changed[:, :40].any()
     finally:
         renderer.close()
+
+def test_python_vertex_colours(tmp_path):
+    """Two colours in one material survive the worker, GPU upload and reload."""
+    import pytest
+    for module in ("pythonopenscad", "moderngl", "glial", "yidl_undoable"):
+        pytest.importorskip(module)
+    import numpy as np
+    from anchorscad_desktop.worker import PythonWorker
+    from anchorscad_desktop.render import Renderer
+    from anchorscad_desktop.view_state import restore
+
+    path = tmp_path / "colour.py"
+
+    def build(rgb):
+        path.write_text(f"""import pythonopenscad as p
+MODEL = p.Union()(p.Color([1,0,0])(p.Cube(8)),
+                  p.Translate([12,0,0])(p.Color({rgb})(p.Cube(8))))
+""")
+        worker = PythonWorker(path, trust_python=True)
+        try:
+            return worker.scene(0, None)
+        finally:
+            worker.close()
+
+    scene = build([0, 0, 1])
+    part, = scene.parts
+    assert not part.mesh.colours.flags.writeable
+    assert set(map(tuple, part.mesh.colours)) == {(255, 0, 0), (0, 0, 255)}
+    renderer = Renderer(scene)
+    try:
+        def channels(model):
+            pixels, _ = renderer.render(restore(model, None), 240, 160)
+            rgb = np.frombuffer(pixels, np.uint8).reshape(-1, 4)[:, :3]
+            return set(np.argmax(rgb[np.ptp(rgb, axis=1) > 80], axis=1))
+
+        assert channels(scene) == {0, 2}
+        updated = build([0, 1, 0])
+        assert scene.revision != updated.revision
+        assert channels(updated) == {0, 1}
+    finally:
+        renderer.close()
