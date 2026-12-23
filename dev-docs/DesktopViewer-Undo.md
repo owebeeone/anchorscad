@@ -38,7 +38,18 @@ even after the corresponding steps expire.
   handles. A token identifies a design and example within its source.
 - Each [ModelState](../src/anchorscad_desktop/view_state.py) holds its token,
   geometry ID, hidden and selected instance paths and a managed Camera.
+  It also owns any extra views and the three sharing switches. Each extra
+  view has its own camera, hidden paths and selected paths. Opening or
+  closing one edits the tuple of views without duplicating the scene.
   Camera target, span and orientation change independently.
+
+Sharing applies to all views of one model. Enabling a switch copies the
+initiating view's value into the other views in the same transaction.
+Disabling it preserves their current values. Linked camera gestures preview
+on every linked canvas and commit once. Undoing a link restores the previous
+independent values. Each numbered Parts tab uses its matching view's GRIP
+context. Extra views and sharing are session-only. The primary camera and
+visibility are the ones restored on restart.
 
 A transaction writes changed attributes directly. YIDL owns every frame,
 including object membership. A drag or wheel burst previews the new pose in

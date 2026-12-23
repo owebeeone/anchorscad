@@ -94,9 +94,21 @@ class Camera:
 
 
 @undoable
+class ExtraViewState:
+    number: int = managed()
+    camera: Camera = managed()
+    hidden: tuple[Instance, ...] = managed(default=())
+    selected: tuple[Instance, ...] = managed(default=())
+
+
+@undoable
 class ModelState:
     token: str = managed()
     geometry_id: str = managed()
+    views: tuple[ExtraViewState, ...] = managed(default=())
+    share_selection: bool = managed(default=False)
+    share_visibility: bool = managed(default=False)
+    share_camera: bool = managed(default=False)
     camera: Camera = managed()
     hidden: tuple[Instance, ...] = managed(default=())
     selected: tuple[Instance, ...] = managed(default=())
@@ -146,7 +158,7 @@ def restore(scene, saved):
 
 class AssemblyView:
     def __init__(self, scene, desk, directory=None, view_id="main", *, grip_name="anchorscad.view",
-                 source=None, token="main", record=None):
+                 source=None, token="main", record=None, parent=None):
         self.store = Store(directory or Path.home() / ".anchorscad" / "viewer")
         self.address = Scope("anchorscad.view.v1", os.path.normcase(str(scene.file)),
                              view_id, "assembly").address()
@@ -156,6 +168,10 @@ class AssemblyView:
         self.scene = scene
         self.source = source
         self.token = token
+        self.desk = desk
+        self.parent = parent
+        self.tab_id = None
+        self.children = {}
         saved = self.store.read(self.address, JSON, None)
         tools = saved.get("tools") if isinstance(saved, dict) else None
         if not (isinstance(tools, list) and len(tools) == 3 and type(tools[2]) is bool
@@ -177,14 +193,64 @@ class AssemblyView:
         def tap(name, value):
             return atom(desk.keys.key(grip_name + "." + name), initial=value)
 
-        self.tools = tap("tools", tuple(tools))
+        self.tools = tap("tools", tuple(tools) if parent is None else parent.tools.get())
         self.scene_tap = tap("scene", scene)
         self.camera_tap = tap("camera", pose(self.camera))
         self.visibility_tap = tap("visibility", VisibilityState(frozenset(record.hidden)))
         self.selection_tap = tap("selection", frozenset(record.selected))
-        self.taps = self.scene_tap, self.camera_tap, self.visibility_tap, self.selection_tap, self.tools
+        self.sharing = tap("sharing", self.sharing_state())
+        self.taps = (self.scene_tap, self.camera_tap, self.visibility_tap,
+                     self.selection_tap, self.tools, self.sharing)
         self.subscriptions = (subscribe(record, self.model_changed),
                               subscribe(self.camera, self.camera_changed))
+
+    def sharing_state(self):
+        root = (self.parent or self).record
+        return bool(root.views), root.share_selection, root.share_visibility, root.share_camera
+
+    def set_parts(self, field, value):
+        root = (self.parent or self).record
+        shared = root.share_selection if field == "selected" else root.share_visibility
+        for target in (root, *root.views) if shared else (self.record,):
+            if getattr(target, field) != value:
+                setattr(target, field, value)
+
+    def toggle_sharing(self, command):
+        root = (self.parent or self).record
+        with self.history.begin():
+            if command == "share-camera":
+                root.share_camera = not root.share_camera
+                if root.share_camera:
+                    self.write_camera(pose(self.camera))
+            elif command == "share-selection":
+                root.share_selection = not root.share_selection
+                if root.share_selection:
+                    self.set_parts("selected", self.record.selected)
+            else:
+                root.share_visibility = not root.share_visibility
+                if root.share_visibility:
+                    self.set_parts("hidden", self.record.hidden)
+
+    def new_view(self):
+        self.timeline.flush()
+        root = self.parent or self
+        with self.history.begin():
+            camera = Camera(transaction_manager=self.history, **asdict(pose(self.camera)))
+            number = max((v.number for v in root.record.views), default=1) + 1
+            child = ExtraViewState(transaction_manager=self.history, number=number, camera=camera,
+                                   hidden=self.record.hidden, selected=self.record.selected)
+            root.record.views = (*root.record.views, child)
+
+    def release_view(self):
+        # Tab cleanup also runs during undo, model unload and application shutdown.
+        if (self.closed or self.timeline.closed or self.desk.stopping or not self.record.present
+                or self.parent.closed or not self.parent.record.present
+                or self.source.loaded.get(self.token, (None,))[0] is not self.parent):
+            return
+        self.timeline.flush()
+        with self.history.begin():
+            self.parent.record.views = tuple(v for v in self.parent.record.views
+                                             if v.node_id != self.record.node_id)
 
     def projection(self):
         return ViewState(self.scene, self.camera_tap.get(), self.visibility_tap.get(),
@@ -193,34 +259,63 @@ class AssemblyView:
     def model_changed(self, event):
         if self.closed or not self.record.present or not event.current_present:
             return
+        if "views" in event.changed_fields:
+            self.desk.sync_views(self)
+        if any(field in event.changed_fields for field in ("views", "share_selection", "share_visibility", "share_camera")):
+            current = self.sharing_state()
+            publish(self.sharing, current)
+            for child, _ in self.children.values():
+                publish(child.sharing, current)
         if "hidden" in event.changed_fields:
             publish(self.visibility_tap, VisibilityState(frozenset(self.record.hidden)))
         if "selected" in event.changed_fields:
             publish(self.selection_tap, frozenset(self.record.selected))
-        self.focus_on_navigation(event)
+        _, selection, visibility, _ = self.sharing_state()
+        if (("selected" in event.changed_fields and not selection)
+                or ("hidden" in event.changed_fields and not visibility)):
+            self.focus_on_navigation(event)
 
     def camera_changed(self, event):
         if self.closed or not self.camera.present or not event.current_present:
             return
-        if not self.timeline or not self.timeline.previewing(self):
+        if not self.timeline or not any(self.timeline.previewing(v) for v in self.camera_views()):
             publish(self.camera_tap, pose(self.camera))
-        self.focus_on_navigation(event)
+        if not (self.parent or self).record.share_camera:
+            self.focus_on_navigation(event)
 
     def focus_on_navigation(self, event):
         if self.timeline and event.operation in ("undo", "redo") and event.previous_present:
             self.timeline.focus(self)
 
+    def camera_views(self):
+        root = self.parent or self
+        if root.record.share_camera:
+            yield root
+            for child, _ in root.children.values():
+                if not child.closed and child.record.present:
+                    yield child
+        else:
+            yield self
+
+    def preview_camera(self, value):
+        for view in self.camera_views():
+            publish(view.camera_tap, value)
+
+    def write_camera(self, value):
+        root = (self.parent or self).record
+        for record in (root, *root.views) if root.share_camera else (self.record,):
+            camera = record.camera
+            if camera.target != value.target:
+                camera.target = value.target
+            if camera.span != value.span:
+                camera.span = value.span
+            if camera.orientation != value.orientation:
+                camera.orientation = value.orientation
+
     def set_camera(self, value):
-        before = pose(self.camera)
-        if value == before:
-            return
-        with self.history.begin():
-            if before.target != value.target:
-                self.camera.target = value.target
-            if before.span != value.span:
-                self.camera.span = value.span
-            if before.orientation != value.orientation:
-                self.camera.orientation = value.orientation
+        if value != pose(self.camera):
+            with self.history.begin():
+                self.write_camera(value)
 
     def command(self, name, value=None):
         if self.closed or not self.record.present:
@@ -239,11 +334,13 @@ class AssemblyView:
         if name in ("undo", "redo"):
             return getattr(self.history, name)()
         record = self.record
+        if name in ("share-selection", "share-visibility", "share-camera"):
+            return self.toggle_sharing(name)
         if name == "select":
             selected = tuple(sorted(self.paths.intersection(value)))
             if selected != record.selected:
                 with self.history.begin():
-                    record.selected = selected
+                    self.set_parts("selected", selected)
             return
         if name in ("camera", "move", "zoom", "fit"):
             preview = timeline and timeline.previewing(self)
@@ -255,7 +352,7 @@ class AssemblyView:
             elif name == "fit":
                 value = fit(self.scene, record.hidden, camera)
             if preview:
-                publish(self.camera_tap, value)
+                self.preview_camera(value)
             else:
                 self.set_camera(value)
             return
@@ -276,7 +373,7 @@ class AssemblyView:
         updated = tuple(sorted(hidden))
         if updated != record.hidden:
             with self.history.begin():
-                record.hidden = updated
+                self.set_parts("hidden", updated)
 
     def close(self):
         if self.closed:
@@ -284,6 +381,10 @@ class AssemblyView:
         self.closed = True
         for unsubscribe in self.subscriptions:
             unsubscribe()
+        if self.parent is not None:
+            return
+        for child, _ in self.children.values():
+            child.close()
         if self.record.present:
             camera = pose(self.camera.current)
             hidden = set(self.record.current.hidden)

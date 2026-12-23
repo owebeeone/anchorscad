@@ -17,6 +17,8 @@ def viewport(state, position, command, open_tool, set_option, background, availa
         Action("PNG", None),
         Action("Undo", partial(command, "undo"), availability[0]),
         Action("Redo", partial(command, "redo"), availability[1]),
+        Action("New view", partial(open_tool, "new-view"),
+               tooltip="View this model alongside the original with a separate camera"),
         Action("Compare", partial(open_tool, "compare"),
                tooltip="Move this model beside the other main tabs"),
     )

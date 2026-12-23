@@ -171,6 +171,7 @@ class ViewerDesk(Desktop):
                 label = f"{path.parent.name} / {label}"
             view = AssemblyView(scene, self, self.directory, "main" if token == "main" else key,
                                 grip_name=prefix + ".view", source=source, token=token, record=record)
+            view.label = label
             try:
                 reg = self.add(partial(_assembly.plugin, desk=self, view=view,
                                        prefix=prefix, label=label))
@@ -183,6 +184,8 @@ class ViewerDesk(Desktop):
         result = self.open(ToolLink(reg.plugin.key.name + ".viewport"), region=region)
         if isinstance(result, Rejected):
             raise ValueError(f"Could not open {choice.label}: {result}")
+        if record is not None and record.views:
+            self.sync_views(view)
         if record is None:
             self.timeline.select(source, token)
             self.remember_model(path, token)
@@ -203,10 +206,24 @@ class ViewerDesk(Desktop):
         if not closing:
             self.timeline.flush()
         view, reg = source.loaded.pop(token)
+        for child, registration in list(view.children.values()):
+            self.retire_view(child, registration)
+        view.children.clear()
+        self.retire_view(view, reg)
+        if not closing:
+            self.timeline.unload(source, token)
+            if source.selected != source.record.selected:
+                self.remember_model(path, source.record.selected)
+        self.refresh_models()
+        if source.worker and not closing and source.worker.process.poll() is None:
+            choice = source.choices[token]
+            source.worker.request(drop=[choice.index, choice.example])
+
+    def retire_view(self, view, reg):
+        view.close()
         for tab in list(self.sessions.values()):
             if tab.tool_id in reg.plugin.tools and self.live(tab.id):
                 self.close(tab.id)
-        view.close()
         # Native mounts may still hold bindings until the next Qt turn.
         def release():
             if self.stopping:
@@ -216,14 +233,6 @@ class ViewerDesk(Desktop):
             else:
                 asyncio.run(self.remove(reg))
         release()
-        if not closing:
-            self.timeline.unload(source, token)
-            if source.selected != source.record.selected:
-                self.remember_model(path, source.record.selected)
-        self.refresh_models()
-        if source.worker and not closing and source.worker.process.poll() is None:
-            choice = source.choices[token]
-            source.worker.request(drop=[choice.index, choice.example])
 
     def close_file(self, path, *, replay=False):
         source = self.files[path]
@@ -238,6 +247,37 @@ class ViewerDesk(Desktop):
             if not replay and source.record is not None:
                 self.timeline.remove(source)
             self.refresh_models()
+
+    def sync_views(self, view):
+        entry = view.source.loaded.get(view.token)
+        if not entry or entry[0] is not view or self.stopping:
+            return
+        label = view.label
+        wanted = {state.node_id for state in view.record.views}
+        for key in list(view.children):
+            if key not in wanted:
+                self.retire_view(*view.children.pop(key))
+        for state in view.record.views:
+            if state.node_id in view.children:
+                continue
+            prefix = "anchorscad.v" + uuid4().hex
+            child = AssemblyView(view.scene, self, self.directory, grip_name=prefix + ".view",
+                                 source=view.source, token=view.token, record=state, parent=view)
+            try:
+                reg = self.add(partial(_assembly.plugin, desk=self, view=child, prefix=prefix,
+                                       label=label))
+            except BaseException:
+                child.close()
+                raise
+            view.children[state.node_id] = child, reg
+            layout = self.workbench.presentation
+            region = next((r.id for r in layout.regions if any(
+                t.id == layout.active for t in r.tabs)), "main")
+            result = self.open(ToolLink(prefix + ".viewport"), region=region)
+            if isinstance(result, Rejected):
+                self.retire_view(*view.children.pop(state.node_id))
+                raise ValueError(f"Could not open a second view: {result}")
+            self.workbench.split(result.tab_id, region=region, edge="right")
 
     def compare(self, name):
         tab = next(t for t in self.sessions.values() if t.tool_id == name and self.live(t.id))

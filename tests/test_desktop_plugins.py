@@ -24,7 +24,7 @@ def smoke(directory, mode):
     from PySide6.QtGui import QDragEnterEvent, QDropEvent
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import (QApplication, QFileDialog, QInputDialog, QMessageBox,
-                                   QPushButton)
+                                   QPushButton, QCheckBox)
     from anchorscad_desktop.desktop import desktop
     from pyrolyze_qt6.extensions.inspection import Canvas, CheckTree as Parts
 
@@ -117,6 +117,93 @@ PYTHONOPENSCAD_MODELS = [box, ball]
                 assert b.state.camera.span < 7 and marker.read_text() == "MBAMA"
                 assert not any(c.state.scene.file == spindle for c in widgets(Canvas))
                 return
+            click(a, "new-view")
+            yield
+            assert len(widgets(Canvas)) == 2, (desk.errors, list(desk.sessions))
+            second = next(c for c in widgets(Canvas) if c is not a)
+            assert second.state.scene is a.state.scene and second.state.camera == initial.camera
+            second_id = desk.workbench.presentation.active
+            second.command("zoom", 1.5)
+            yield
+            assert second.state.camera != initial.camera == a.state.camera
+            second.command("select", [a.state.scene.parts[0].path])
+            yield
+            assert second.state.selected and not a.state.selected
+            click(a, "parts")
+            yield
+            first_parts = desk.workbench.presentation.active
+            click(second, "parts")
+            yield
+            other_parts = desk.workbench.presentation.active
+            assert first_parts != other_parts
+            assert desk.sessions[other_parts].tool_id == desk.sessions[second_id].tool_id.replace(
+                ".viewport", ".parts")
+            path = a.state.scene.parts[0].path
+            widgets(Parts)[0].rows[path].setCheckState(1, Qt.Unchecked)
+            yield
+            assert second.state.visibility.hidden == second.state.selected
+            assert not a.state.visibility.hidden
+            def sharing(key):
+                return next(w for w in widgets(QCheckBox) if w.objectName() == "assembly.share-" + key)
+
+            sharing("selection").click()
+            yield
+            assert a.state.selected == second.state.selected and not a.state.visibility.hidden
+            assert a.state.camera != second.state.camera
+            sharing("visibility").click()
+            yield
+            assert a.state.visibility.hidden == second.state.visibility.hidden == {path}
+            sharing("camera").click()
+            yield
+            assert a.state.camera == second.state.camera != initial.camera
+            before = desk.timeline.manager.undo_count
+            second.command("begin-drag")
+            second.command("move", (15, 7, 400))
+            second.command("move", (10, 10, 400))
+            yield
+            assert a.state.camera == second.state.camera
+            second.command("end-drag")
+            yield
+            assert desk.timeline.manager.undo_count == before + 1
+            desk.focus(first_parts)
+            yield
+            assert all(sharing(k).isChecked() for k in ("selection", "visibility", "camera"))
+            for key in ("selection", "visibility", "camera"):
+                sharing(key).click()
+                yield
+            assert a.state.camera == second.state.camera
+            second.command("fit")
+            second.command("restore")
+            second.command("select", [])
+            yield
+            assert a.state.camera != second.state.camera
+            assert a.state.selected and not second.state.selected
+            assert a.state.visibility.hidden and not second.state.visibility.hidden
+            for _ in range(10):
+                desk.timeline.navigate("undo")
+                yield
+            assert not a.state.selected and not a.state.visibility.hidden
+            assert a.state.camera == initial.camera != second.state.camera
+            assert widgets(Parts)[0].rows[path].checkState(1) == Qt.Checked
+            desk.close(first_parts)
+            yield
+            for _ in range(4):
+                desk.timeline.navigate("undo")
+                yield
+            assert len(widgets(Canvas)) == 1 and not a.state.selected
+            desk.timeline.navigate("redo")
+            yield
+            assert len(widgets(Canvas)) == 2
+            desk.close(next(t.id for t in desk.sessions.values() if t.id != first_id
+                            and t.tool_id.endswith(".viewport") and desk.live(t.id)))
+            yield
+            assert len(widgets(Canvas)) == 1 and not desk.errors
+            desk.timeline.navigate("undo")
+            yield
+            assert len(widgets(Canvas)) == 2
+            desk.timeline.navigate("redo")
+            yield
+            assert len(widgets(Canvas)) == 1
             with patch.object(QMessageBox, "exec", return_value=QMessageBox.Cancel) as prompt:
                 drop(a, models)
                 yield

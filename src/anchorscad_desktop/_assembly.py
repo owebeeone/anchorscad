@@ -5,6 +5,7 @@ from grip_core import create_atom_value_tap as atom
 from grip_pyrolyze import use_grip
 from gryth import Plugin, Tool, ToolLink
 from pyrolyze.api import pyrolyze
+from pyrolyze_qt6.generated_library import PySide6UiLibrary as Q
 from pyrolyze_qt6.extensions.inspection import SurfaceBinding, inspection
 
 from .widgets import parts, viewport
@@ -61,14 +62,30 @@ def assembly_tab(tab):
         theme = use_grip(tab.keys.PALETTE)
         state = ViewState(scene, camera, visibility, selection)
         spec = viewport(state, mode, command, open_tool, choose, colors[BACKGROUND], availability, theme, title)
+        inspection(owner, spec)
     else:
         mode = use_grip(tab.keys.key("anchorscad.group"))
         spec = parts(PartsState(scene, visibility, selection), mode, command, open_tool, choose)
-    inspection(owner, spec)
+        sharing = use_grip(tab.keys.key(prefix + ".sharing"))
+        with Q.CQWidget():
+            with Q.CQVBoxLayout():
+                if sharing[0]:
+                    Q.CQCheckBox("Share selection", checked=sharing[1], objectName="assembly.share-selection",
+                                 toolTip="Share selection with other viewers of this model",
+                                 on_clicked=lambda: command("share-selection"))
+                    Q.CQCheckBox("Share visibility", checked=sharing[2], objectName="assembly.share-visibility",
+                                 toolTip="Share visibility with other viewers of this model",
+                                 on_clicked=lambda: command("share-visibility"))
+                    Q.CQCheckBox("Share camera", checked=sharing[3], objectName="assembly.share-camera",
+                                 toolTip="Share camera with other viewers of this model",
+                                 on_clicked=lambda: command("share-camera"))
+                inspection(owner, spec)
 
 
 def plugin(keys, *, desk, view, prefix, label):
     def navigate(name):
+        if name == "new-view":
+            return view.new_view()
         if name == "compare":
             return desk.compare(prefix + ".viewport")
         if name == "open":
@@ -79,6 +96,9 @@ def plugin(keys, *, desk, view, prefix, label):
 
     def tool(title, factory, role):
         def seeds(seed):
+            if factory is viewport and view.parent is not None:
+                view.tab_id = seed.id
+                seed.cleanup(view.release_view)
             grouping = view.tools if factory is viewport else atom(keys.key("anchorscad.group"), initial=0)
             local = () if factory is viewport else (grouping,)
             return (*local,
@@ -90,7 +110,9 @@ def plugin(keys, *, desk, view, prefix, label):
                     atom(keys.key("anchorscad.command"), initial=seed.guard(view.command)))
         return Tool(title, views={"qt6": assembly_tab}, role=role, tab_taps=seeds)
 
+    number = view.record.number if view.parent is not None else 1
+    marker = chr(0x245F + number) if number <= 20 else f"[{number}]"
     return Plugin(keys.plugin(prefix),
-                  tools={prefix + ".viewport": tool(label, viewport, "browser"),
-                         prefix + ".parts": tool("Parts / " + label, parts, "crew")},
+                  tools={prefix + ".viewport": tool(f"{marker} {label}", viewport, "browser"),
+                         prefix + ".parts": tool(f"{marker} Parts / {label}", parts, "crew")},
                   root_taps=lambda _: view.taps)

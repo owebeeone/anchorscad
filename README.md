@@ -88,6 +88,24 @@ anchorscad-desktop --trust-python spacer.py
 
 The first command lists the shapes and examples without building them. The second opens the model. Change `bore_radius` to `8`, then use **Models → Close file** and reopen the file to rebuild it. For a project with its own dependencies, pass `--venv path/to/venv` to `anchorscad-desktop` or choose **Change Python** in the trust dialog.
 
+## Inspect the same model from two angles
+
+Choose **Tools → New view** to open another tab beside the current model. It copies the current camera, selection and visibility and reuses the geometry without running Python again. **Tools → Parts** opens the matching panel. The viewer and its Parts tab have the same number, such as ① or ②.
+
+By default the views work independently. Mix any of these switches at the top of Parts when two or more views of the same model are open.
+
+| Switch | What stays in sync |
+| --- | --- |
+| **Share selection** | Picking, highlighting and clearing the selection |
+| **Share visibility** | Showing, hiding, isolating and restoring parts |
+| **Share camera** | Rotation, pan, zoom and Fit |
+
+Enabling a switch copies that setting from the current panel’s view to every other view of the same model. Turning it off leaves each view where it is. For example, enable only **Share camera** and hide the retainer in ② to inspect the bearing while keeping ① assembled.
+
+![The same spindle viewed from above and from the side with independent Parts panels](https://raw.githubusercontent.com/owebeeone/anchorscad/main/docs/images/desktop-new-view.png)
+
+**Split** in the AnchorSCAD menu moves an existing tab into a separate pane. Use **New view** when you want to keep the original in place. Extra views last for the current session.
+
 ## Compare two designs from one file
 
 [Coupling.py](https://github.com/owebeeone/anchorscad/blob/main/dev-docs/viewer-samples/Coupling.py) defines a flange and a coupling that adds an orange collar. It exposes two zero-argument PythonOpenSCAD builders in the list `PYTHONOPENSCAD_MODELS = [Flange, Coupling]`.

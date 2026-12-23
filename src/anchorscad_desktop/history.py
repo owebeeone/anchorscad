@@ -119,13 +119,13 @@ class Timeline:
             self.timer.stop()
             view, _ = self.gesture
             self.gesture = None
-            if not view.closed and view.record.present:
+            if not view.closed and view.record.present and view.camera.present:
                 view.set_camera(view.camera_tap.get())
 
     def begin(self, view, kind):
         if self.gesture != (view, kind):
             self.flush()
-            publish(view.camera_tap, pose(view.camera))
+            view.preview_camera(pose(view.camera))
             self.gesture = (view, kind)
         if kind == "wheel":
             self.timer.start(220)
@@ -141,8 +141,8 @@ class Timeline:
             view, _ = self.gesture
             self.timer.stop()
             self.gesture = None
-            if not view.closed and view.record.present:
-                publish(view.camera_tap, pose(view.camera))
+            if not view.closed and view.record.present and view.camera.present:
+                view.preview_camera(pose(view.camera))
         self.refresh_availability()
 
     def refresh_availability(self):
@@ -207,6 +207,10 @@ class Timeline:
 
     def focus(self, view):
         if self.closed or view.closed:
+            return
+        if view.tab_id is not None:
+            if self.desk.live(view.tab_id):
+                self.desk.focus(view.tab_id)
             return
         from gryth import ToolLink
         entry = view.source.loaded.get(view.token)
