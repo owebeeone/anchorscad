@@ -21,6 +21,7 @@ from .scene import Scene, load_scene, load_stl, split_build
 from .selection import model_keys, select_model
 from .view_state import AssemblyView, publish
 from .history import Timeline, DocumentState
+from .grips import ViewerGrips, ViewTap
 from .worker import PythonWorker, interpreter
 
 
@@ -85,8 +86,10 @@ class ViewerDesk(Desktop):
                              "side": lambda layout: PaneGroup((layout, "side"), weights=(7, 3)),
                          })
         self.directory = directory or Path.home() / ".anchorscad" / "viewer"
+        self.grips = ViewerGrips(self.keys.registry)
+        self.view_tap = ViewTap(self.grips)
         self.files = {}
-        self.catalog = atom(self.keys.key("anchorscad.catalog"), initial=())
+        self.catalog = atom(self.grips.CATALOG, initial=())
         self.preferences = _assembly.BackgroundPreferences(self, Store(self.directory))
         self.timeline = Timeline(self)
         self.add(partial(_explorer.plugin, desk=self, preferences=self.preferences))
@@ -170,7 +173,7 @@ class ViewerDesk(Desktop):
             if any(other != path and other.stem == path.stem for other in self.files):
                 label = f"{path.parent.name} / {label}"
             view = AssemblyView(scene, self, self.directory, "main" if token == "main" else key,
-                                grip_name=prefix + ".view", source=source, token=token, record=record)
+                                source=source, token=token, record=record)
             view.label = label
             try:
                 reg = self.add(partial(_assembly.plugin, desk=self, view=view,
@@ -261,7 +264,7 @@ class ViewerDesk(Desktop):
             if state.node_id in view.children:
                 continue
             prefix = "anchorscad.v" + uuid4().hex
-            child = AssemblyView(view.scene, self, self.directory, grip_name=prefix + ".view",
+            child = AssemblyView(view.scene, self, self.directory,
                                  source=view.source, token=view.token, record=state, parent=view)
             try:
                 reg = self.add(partial(_assembly.plugin, desk=self, view=child, prefix=prefix,

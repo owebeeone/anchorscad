@@ -34,7 +34,7 @@ class Timeline:
             if limit is None or (type(limit) is int and limit >= 0):
                 self.manager.max_undo_steps = limit
         self.root = None
-        self.availability = atom(desk.keys.key("anchorscad.history"), initial=(False, False))
+        self.availability = atom(desk.grips.HISTORY, initial=(False, False))
         self.sources = {}
         self.geometry = {}
         self.documents = {}

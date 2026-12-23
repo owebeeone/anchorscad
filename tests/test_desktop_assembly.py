@@ -422,3 +422,51 @@ def test_limit_preference_is_private_and_requires_idle_history(workspace, tmp_pa
         finally:
             other.finish()
             asyncio.run(other.shutdown())
+
+
+def test_destination_parameter_routes_shared_grips(workspace, tmp_path):
+    from time import monotonic, sleep
+    from unittest.mock import patch
+    from grip_core import create_atom_value_tap
+
+    desk = workspace
+    g = desk.grips
+    assert desk.view_tap.destination_param_grips == (g.VIEW,)
+    from anchorscad_desktop.view_state import CameraState
+    assert g.GROUP.data_type is int and g.CAMERA.data_type is CameraState
+    other = tmp_path / "other.3mf"
+    other.write_bytes(SAMPLE.read_bytes())
+    desk.load(other)
+    desk.delivery.drain()
+    first, second = (desk.files[path].loaded["main"][0] for path in (SAMPLE, other))
+    contexts = [desk.main.get_or_create_matching_context(f"probe-{i}") for i in range(3)]
+    params = []
+    for context, view in zip(contexts, (first, second, first)):
+        param = create_atom_value_tap(g.VIEW, initial=view.channel)
+        context.get_grip_home_context().register_tap(param)
+        params.append(param)
+    left, right, parts = [ctx.get_grip_consumer_context() for ctx in contexts]
+    try:
+        left_camera = desk.grok.query(g.CAMERA, left)
+        right_camera = desk.grok.query(g.CAMERA, right)
+        selected = desk.grok.query(g.SELECTION, parts)
+        assert desk.grok.query(g.SCENE, left).get().file == SAMPLE
+        assert desk.grok.query(g.SCENE, right).get().file == other
+        with patch.object(desk.view_tap, "publish", wraps=desk.view_tap.publish) as published:
+            first.command("zoom", 2)
+            desk.delivery.drain()
+            assert left_camera.get() != right_camera.get()
+            assert published.call_count == 1
+            assert published.call_args.kwargs["dest_context"] is left
+        target = next(iter(second.paths))
+        second.command("select", [target])
+        desk.delivery.drain()
+        assert not selected.get()
+        params[2].set(second.channel)
+        deadline = monotonic() + 2
+        while not selected.get() and monotonic() < deadline:
+            sleep(.01)
+        assert selected.get() == {target}
+    finally:
+        for context, param in zip(contexts, params):
+            context.get_grip_home_context().unregister_tap(param)

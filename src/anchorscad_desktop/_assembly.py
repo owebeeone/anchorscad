@@ -30,7 +30,7 @@ class BackgroundPreferences:
                                    color_overrides=saved.get("colors", ()))
         except (ValueError, TypeError):
             pass  # Ignore invalid or obsolete appearance records.
-        self.title = atom(desk.keys.key("anchorscad.title"), initial=saved.get("title") is not False)
+        self.title = atom(desk.grips.TITLE, initial=saved.get("title") is not False)
         self.initial = self.snapshot()
 
     def snapshot(self):
@@ -45,35 +45,35 @@ class BackgroundPreferences:
 
 @pyrolyze
 def assembly_tab(tab):
-    owner = use_grip(tab.keys.key("anchorscad.mount"))
-    prefix = use_grip(tab.keys.key("anchorscad.view_key"))
-    scene = use_grip(tab.keys.key(prefix + ".scene"))
-    visibility = use_grip(tab.keys.key(prefix + ".visibility"))
-    selection = use_grip(tab.keys.key(prefix + ".selection"))
-    choose = use_grip(tab.keys.key("anchorscad.set_option"))
-    command = use_grip(tab.keys.key("anchorscad.command"))
-    open_tool = use_grip(tab.keys.key("anchorscad.navigate"))
-    is_view = use_grip(tab.keys.key("anchorscad.is_view"))
+    g = tab.desk.grips
+    owner = use_grip(g.MOUNT)
+    scene = use_grip(g.SCENE)
+    visibility = use_grip(g.VISIBILITY)
+    selection = use_grip(g.SELECTION)
+    choose = use_grip(g.SET_OPTION)
+    command = use_grip(g.COMMAND)
+    open_tool = use_grip(g.NAVIGATE)
+    is_view = use_grip(g.IS_VIEW)
     if is_view:
-        camera = use_grip(tab.keys.key(prefix + ".camera"))
-        availability = use_grip(tab.keys.key("anchorscad.history"))
+        camera = use_grip(g.CAMERA)
+        availability = use_grip(g.HISTORY)
         colors = use_grip(tab.keys.THEME_COLORS)
-        mode = use_grip(tab.keys.key(prefix + ".tools"))
-        title = use_grip(tab.keys.key("anchorscad.title"))
+        mode = use_grip(g.TOOLS)
+        title = use_grip(g.TITLE)
         theme = use_grip(tab.keys.PALETTE)
         state = ViewState(scene, camera, visibility, selection)
         spec = viewport(state, mode, command, open_tool, choose, colors[BACKGROUND], availability, theme, title)
         inspection(owner, spec)
     else:
-        mode = use_grip(tab.keys.key("anchorscad.group"))
+        mode = use_grip(g.GROUP)
         spec = parts(PartsState(scene, visibility, selection), mode, command, open_tool, choose)
-        sharing = use_grip(tab.keys.key(prefix + ".sharing"))
+        sharing = use_grip(g.SHARING)
         with Q.CQScrollArea(objectName="assembly.parts-scroll", widgetResizable=True,
                             styleSheet="QScrollArea { border: 0; }"):
             with Q.CQWidget(minimumHeight=172 if sharing[0] else 136):
                 with Q.CQVBoxLayout():
                     if sharing[0]:
-                        menu = use_grip(tab.keys.key("anchorscad.sharing_menu"))
+                        menu = use_grip(g.SHARING_MENU)
                         palette = use_grip(tab.keys.PALETTE)
                         count = sum(sharing[1:])
                         with Q.CQPushButton(f"Sharing ({count})  ▾" if count else "Sharing  ▾",
@@ -90,6 +90,7 @@ def assembly_tab(tab):
 
 
 def plugin(keys, *, desk, view, prefix, label):
+    g = desk.grips
     def navigate(name):
         if name == "new-view":
             return view.new_view()
@@ -106,21 +107,20 @@ def plugin(keys, *, desk, view, prefix, label):
             if factory is viewport and view.parent is not None:
                 view.tab_id = seed.id
                 seed.cleanup(view.release_view)
-            grouping = view.tools if factory is viewport else atom(keys.key("anchorscad.group"), initial=0)
+            grouping = view.tools if factory is viewport else atom(g.GROUP, initial=0)
             local = () if factory is viewport else (
-                grouping, atom(keys.key("anchorscad.sharing_menu"), initial=CheckMenu()))
+                grouping, atom(g.SHARING_MENU, initial=CheckMenu()))
             return (*local,
-                    atom(keys.key("anchorscad.is_view"), initial=factory is viewport),
-                    atom(keys.key("anchorscad.view_key"), initial=prefix + ".view"),
-                    atom(keys.key("anchorscad.navigate"), initial=seed.guard(navigate)),
-                    atom(keys.key("anchorscad.set_option"), initial=seed.guard(grouping.set)),
-                    atom(keys.key("anchorscad.mount"), initial=SurfaceBinding()),
-                    atom(keys.key("anchorscad.command"), initial=seed.guard(view.command)))
+                    atom(g.IS_VIEW, initial=factory is viewport),
+                    atom(g.VIEW, initial=view.channel),
+                    atom(g.NAVIGATE, initial=seed.guard(navigate)),
+                    atom(g.SET_OPTION, initial=seed.guard(grouping.set)),
+                    atom(g.MOUNT, initial=SurfaceBinding()),
+                    atom(g.COMMAND, initial=seed.guard(view.command)))
         return Tool(title, views={"qt6": assembly_tab}, role=role, tab_taps=seeds)
 
     number = view.record.number if view.parent is not None else 1
     marker = chr(0x245F + number) if number <= 20 else f"[{number}]"
     return Plugin(keys.plugin(prefix),
                   tools={prefix + ".viewport": tool(f"{marker} {label}", viewport, "browser"),
-                         prefix + ".parts": tool(f"{marker} Parts / {label}", parts, "crew")},
-                  root_taps=lambda _: view.taps)
+                         prefix + ".parts": tool(f"{marker} Parts / {label}", parts, "crew")})

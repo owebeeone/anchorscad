@@ -25,10 +25,11 @@ class CatalogPanel:
 
 @pyrolyze
 def explorer(tab):
-    catalog = use_grip(tab.keys.key("anchorscad.catalog"))
-    action = use_grip(tab.keys.key("anchorscad.manage"))
-    panel = use_grip(tab.keys.key("anchorscad.panel"))
-    availability = use_grip(tab.keys.key("anchorscad.history"))
+    g = tab.desk.grips
+    catalog = use_grip(g.CATALOG)
+    action = use_grip(g.MANAGE)
+    panel = use_grip(g.PANEL)
+    availability = use_grip(g.HISTORY)
     owner = panel.present(tab, rows(catalog, action, availability))
     view: ComponentRef[[object]] = tab.desk.host.module.panel
     view(owner)
@@ -61,9 +62,11 @@ def rows(catalog, action, availability):
 def plugin(keys, *, desk, preferences):
     from ._assembly import BACKGROUND
 
+    g = desk.grips
+
     def seeds(seed):
-        return (atom(keys.key("anchorscad.panel"), initial=CatalogPanel()),
-                atom(keys.key("anchorscad.manage"), initial=seed.guard(desk.manage)),)
+        return (atom(g.PANEL, initial=CatalogPanel()),
+                atom(g.MANAGE, initial=seed.guard(desk.manage)),)
 
     return Plugin(keys.plugin("anchorscad.assembly"),
                   tools={EXPLORER: Tool("Models", views={"qt6": explorer}, role="crew", tab_taps=seeds)},
@@ -71,4 +74,4 @@ def plugin(keys, *, desk, preferences):
                   theme_colors={BACKGROUND: ThemeColor(
                       "3D viewport background", {key: theme.canvas for key, theme in THEMES.items()}
                   )},
-                  root_taps=lambda _: (desk.catalog, desk.timeline.availability, preferences.title))
+                  root_taps=lambda _: (desk.view_tap, desk.catalog, desk.timeline.availability, preferences.title))

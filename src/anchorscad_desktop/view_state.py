@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 from glial import JSON, Scope, Store
-from grip_core import create_atom_value_tap as atom
+from .grips import ViewChannel, ViewerGrips, ViewTap
 import numpy as np
 from yidl_undoable import UndoRedoManager, managed, subscribe, undoable
 
@@ -157,7 +157,7 @@ def restore(scene, saved):
 
 
 class AssemblyView:
-    def __init__(self, scene, desk, directory=None, view_id="main", *, grip_name="anchorscad.view",
+    def __init__(self, scene, desk, directory=None, view_id="main", *,
                  source=None, token="main", record=None, parent=None):
         self.store = Store(directory or Path.home() / ".anchorscad" / "viewer")
         self.address = Scope("anchorscad.view.v1", os.path.normcase(str(scene.file)),
@@ -190,17 +190,17 @@ class AssemblyView:
         self.record = record
         self.camera = record.camera
 
-        def tap(name, value):
-            return atom(desk.keys.key(grip_name + "." + name), initial=value)
-
-        self.tools = tap("tools", tuple(tools) if parent is None else parent.tools.get())
-        self.scene_tap = tap("scene", scene)
-        self.camera_tap = tap("camera", pose(self.camera))
-        self.visibility_tap = tap("visibility", VisibilityState(frozenset(record.hidden)))
-        self.selection_tap = tap("selection", frozenset(record.selected))
-        self.sharing = tap("sharing", self.sharing_state())
-        self.taps = (self.scene_tap, self.camera_tap, self.visibility_tap,
-                     self.selection_tap, self.tools, self.sharing)
+        # Standalone domain tests can also use a plain Gryth desk.
+        g = getattr(desk, "grips", None) or ViewerGrips(desk.keys.registry)
+        self.channel = ViewChannel(getattr(desk, "view_tap", None) or ViewTap(g))
+        field = self.channel.field
+        self.tools = field(g.TOOLS, tuple(tools) if parent is None else parent.tools.get())
+        self.scene_tap = field(g.SCENE, scene)
+        self.camera_tap = field(g.CAMERA, pose(self.camera))
+        self.visibility_tap = field(g.VISIBILITY, VisibilityState(frozenset(record.hidden)))
+        self.selection_tap = field(g.SELECTION, frozenset(record.selected))
+        self.sharing = field(g.SHARING, self.sharing_state())
+        self.taps = tuple(self.channel.fields.values())
         self.subscriptions = (subscribe(record, self.model_changed),
                               subscribe(self.camera, self.camera_changed))
 

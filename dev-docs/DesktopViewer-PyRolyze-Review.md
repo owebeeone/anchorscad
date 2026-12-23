@@ -14,3 +14,9 @@ The viewer now describes each [viewport and Parts outline](../src/anchorscad_des
 - Integration tests exercise the actual Qt controls, including a detached Parts panel.
 
 [Architecture tests](../tests/test_desktop_grip.py) scan viewer application sources for Qt imports and forbidden hooks. They complement the [desktop integration tests](../tests/test_desktop_plugins.py) and [viewport checks](../tests/test_desktop_viewport.py). They cannot prove that arbitrary dynamically imported code is declarative.
+
+## View routing
+
+[ViewerGrips](../src/anchorscad_desktop/grips.py) declares typed contracts once per Gryth desk. The weather demo in grip-pyrolyze uses a destination location for each column. Here a viewport and its Parts panels supply the same `VIEW` destination parameter. A single desk-level `ViewTap` resolves `SCENE`, `CAMERA`, `VISIBILITY`, `SELECTION`, `TOOLS` and `SHARING` for each destination. All tabs read the same grip names.
+
+Each channel contains the current projections for one view. Commands stay guarded by their tab lifetime. YIDL delivers changed values to the relevant channel. A camera change reaches only destinations that read the camera for that view. The [routing regression](../tests/test_desktop_assembly.py) retargets a Parts consumer between two channels and checks that a camera edit leaves unrelated consumers alone.
