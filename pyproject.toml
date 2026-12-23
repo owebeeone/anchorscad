@@ -74,7 +74,7 @@ exclude = ["**/*.old/**"]
 [tool.hatch.build.targets.sdist]
 include = [
     "/src", "/tests", "/dev-docs/viewer-samples", "/docs/images/desktop-*.png",
-    "/README.md", "/LICENSE", "/pyproject.toml",
+    "/README.md", "/LICENSE", "/pyproject.toml", "/gearu.toml", "/scripts/check_release.py", "/RELEASE.md",
 ]
 
 [tool.hatch.build.targets.wheel]

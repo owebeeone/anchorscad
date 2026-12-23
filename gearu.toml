@@ -1,0 +1,16 @@
+[project]
+name = "anchorscad"
+branch = "main"
+remote = "origin"
+tag_prefix = "v"
+github_repo = "owebeeone/anchorscad"
+
+[python]
+version = "static"
+manifest = "pyproject.toml"
+
+[release]
+checks = [
+    ["uv", "run", "--no-project", "--python", "3.12", "python", "scripts/check_release.py"],
+]
+github_notes = "AnchorSCAD {tag} includes parametric models, command-line discovery and an optional desktop viewer for Python, 3MF and STL."
