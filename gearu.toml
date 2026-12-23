@@ -9,8 +9,11 @@ github_repo = "owebeeone/anchorscad"
 version = "static"
 manifest = "pyproject.toml"
 
+lockfiles = ["uv.lock"]
+lock_command = ["uv", "lock"]
+
 [release]
 checks = [
     ["uv", "run", "--no-project", "--python", "3.12", "python", "scripts/check_release.py"],
 ]
-github_notes = "AnchorSCAD {tag} includes parametric models, command-line discovery and an optional desktop viewer for Python, 3MF and STL."
+github_notes = "AnchorSCAD {tag} adds opt-in MCP sessions, Python model reload with error reports, per-vertex mesh colours, depth-tested guides, shared display settings and click-to-deselect. Install the desktop and mcp extras together for remote viewer controls."

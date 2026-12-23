@@ -20,7 +20,7 @@ classifiers = [
     "Operating System :: OS Independent",
 ]
 dependencies = [
-    "anchorscad-core>=0.4.0",
+    "anchorscad-core>=0.4.1",
     "anchorscad-test-tools>=0.1.0",
     "anchorscad-utils>=0.1.1",
     "anchorscad-linear>=0.1.0",
@@ -50,8 +50,8 @@ desktop = [
     "anchorscad-3mf>=0.2.0",
     "hershey-fonts>=2.1.0",
     "moderngl>=5.12,<6",
-    "pyrolyze-qt6[desktop]>=0.1.6,<0.2",
-    "pyrolyze-gryth[qt6]>=0.1.2,<0.2",
+    "pyrolyze-qt6[desktop]>=0.1.7,<0.2",
+    "pyrolyze-gryth[qt6]>=0.1.3,<0.2",
     "glial-py[grip]>=0.1.0,<0.2",
     "yidl-undoable>=0.1.3,<0.2",
 ]
