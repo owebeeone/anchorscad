@@ -3,8 +3,12 @@ name: Publish anchorscad to PyPI
 on:
   release:
     types: [published]
-  # Manual runs verify the candidate but never upload to PyPI.
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Published GitHub release tag to retry. Leave blank to verify only.
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -19,13 +23,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
-      RELEASE_TAG: ${{ github.event.release.tag_name }}
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
       PYTHONDONTWRITEBYTECODE: "1"
       LIBGL_ALWAYS_SOFTWARE: "1"
     steps:
+      - name: Confirm the published tag before retrying from main
+        if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/main
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          gh release view --repo "$GITHUB_REPOSITORY" --json isDraft,tagName \
+            -- "$RELEASE_TAG" | jq -e --arg tag "$RELEASE_TAG" '.isDraft == false and .tagName == $tag'
+
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ github.event.release.tag_name || github.sha }}
+          ref: ${{ env.RELEASE_TAG || github.sha }}
           persist-credentials: false
 
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
@@ -50,7 +64,10 @@ jobs:
 
   publish:
     name: Publish verified distributions to PyPI
-    if: github.event_name == 'release' && github.repository == 'owebeeone/anchorscad'
+    if: >-
+      github.repository == 'owebeeone/anchorscad' &&
+      (github.event_name == 'release' ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release_tag != ''))
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 10

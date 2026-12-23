@@ -120,3 +120,7 @@ package publication and documentation deployment where configured.
 - If only a publication workflow fails, repair and rerun that workflow for the
   same GitHub Release.
 <!-- gearu:release:end -->
+
+## Retry a missed publication
+
+For a published GitHub release whose workflow did not start, verify that Actions is enabled and that the version is absent from PyPI. Run `gh workflow run publish.yml --ref main -f release_tag=vVERSION` with the existing release tag. The workflow validates the release, checks out the tag and runs all package checks before upload. An empty input only verifies the selected revision.
