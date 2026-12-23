@@ -4,6 +4,7 @@ from glial import JSON, Scope
 from grip_core import create_atom_value_tap as atom
 from grip_pyrolyze import use_grip
 from gryth import Plugin, Tool, ToolLink
+from gryth_pyrolyze.check_menu import CheckMenu
 from pyrolyze.api import pyrolyze
 from pyrolyze_qt6.generated_library import PySide6UiLibrary as Q
 from pyrolyze_qt6.extensions.inspection import SurfaceBinding, inspection
@@ -67,19 +68,25 @@ def assembly_tab(tab):
         mode = use_grip(tab.keys.key("anchorscad.group"))
         spec = parts(PartsState(scene, visibility, selection), mode, command, open_tool, choose)
         sharing = use_grip(tab.keys.key(prefix + ".sharing"))
-        with Q.CQWidget():
-            with Q.CQVBoxLayout():
-                if sharing[0]:
-                    Q.CQCheckBox("Share selection", checked=sharing[1], objectName="assembly.share-selection",
-                                 toolTip="Share selection with other viewers of this model",
-                                 on_clicked=lambda: command("share-selection"))
-                    Q.CQCheckBox("Share visibility", checked=sharing[2], objectName="assembly.share-visibility",
-                                 toolTip="Share visibility with other viewers of this model",
-                                 on_clicked=lambda: command("share-visibility"))
-                    Q.CQCheckBox("Share camera", checked=sharing[3], objectName="assembly.share-camera",
-                                 toolTip="Share camera with other viewers of this model",
-                                 on_clicked=lambda: command("share-camera"))
-                inspection(owner, spec)
+        with Q.CQScrollArea(objectName="assembly.parts-scroll", widgetResizable=True,
+                            styleSheet="QScrollArea { border: 0; }"):
+            with Q.CQWidget(minimumHeight=172 if sharing[0] else 136):
+                with Q.CQVBoxLayout():
+                    if sharing[0]:
+                        menu = use_grip(tab.keys.key("anchorscad.sharing_menu"))
+                        palette = use_grip(tab.keys.PALETTE)
+                        count = sum(sharing[1:])
+                        with Q.CQPushButton(f"Sharing ({count})  ▾" if count else "Sharing  ▾",
+                                             objectName="assembly.sharing", accessibleName="View sharing",
+                                             on_mount=menu.attach, on_unmount=menu.detach,
+                                             on_clicked=lambda *_: menu.popup(palette)):
+                            Q.CQAction("Share selection with other viewers", checkable=True, checked=sharing[1],
+                                       objectName="assembly.share-selection", on_triggered=lambda: command("share-selection"))
+                            Q.CQAction("Share visibility with other viewers", checkable=True, checked=sharing[2],
+                                       objectName="assembly.share-visibility", on_triggered=lambda: command("share-visibility"))
+                            Q.CQAction("Share camera with other viewers", checkable=True, checked=sharing[3],
+                                       objectName="assembly.share-camera", on_triggered=lambda: command("share-camera"))
+                    inspection(owner, spec)
 
 
 def plugin(keys, *, desk, view, prefix, label):
@@ -100,7 +107,8 @@ def plugin(keys, *, desk, view, prefix, label):
                 view.tab_id = seed.id
                 seed.cleanup(view.release_view)
             grouping = view.tools if factory is viewport else atom(keys.key("anchorscad.group"), initial=0)
-            local = () if factory is viewport else (grouping,)
+            local = () if factory is viewport else (
+                grouping, atom(keys.key("anchorscad.sharing_menu"), initial=CheckMenu()))
             return (*local,
                     atom(keys.key("anchorscad.is_view"), initial=factory is viewport),
                     atom(keys.key("anchorscad.view_key"), initial=prefix + ".view"),

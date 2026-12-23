@@ -24,7 +24,7 @@ def smoke(directory, mode):
     from PySide6.QtGui import QDragEnterEvent, QDropEvent
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import (QApplication, QFileDialog, QInputDialog, QMessageBox,
-                                   QPushButton, QCheckBox)
+                                   QPushButton, QMenu, QScrollArea)
     from anchorscad_desktop.desktop import desktop
     from pyrolyze_qt6.extensions.inspection import Canvas, CheckTree as Parts
 
@@ -64,7 +64,7 @@ PYTHONOPENSCAD_MODELS = [box, ball]
             matches = [c for c in widgets(Canvas) if c.state.scene.file == path]
             assert matches, (path, desk.errors, list(desk.files), [w.state.scene.file for w in widgets(Canvas)])
             c = matches[0]
-            c.grab()  # Force the pending paint after switching examples.
+            c.grab()  # Force a pending paint after a tab switch.
             assert c.image and c.renderer and not c.image.isNull()
             assert any(c.image.pixelColor(x, y).alpha() for x in range(0, c.width(), 8)
                        for y in range(0, c.height(), 8))
@@ -143,19 +143,45 @@ PYTHONOPENSCAD_MODELS = [box, ball]
             yield
             assert second.state.visibility.hidden == second.state.selected
             assert not a.state.visibility.hidden
-            def sharing(key):
-                return next(w for w in widgets(QCheckBox) if w.objectName() == "assembly.share-" + key)
+            def menu_button():
+                return next(w for w in widgets(QPushButton) if w.objectName() == "assembly.sharing")
 
-            sharing("selection").click()
+            def sharing(key):
+                return next(w for w in menu_button().actions() if w.objectName() == "assembly.share-" + key)
+
+            scroll = next(w for w in widgets(QScrollArea) if w.objectName() == "assembly.parts-scroll")
+            assert scroll.verticalScrollBar().maximum() == 0
+            scroll.setFixedSize(140, 105)
+            yield
+            bar = scroll.verticalScrollBar()
+            assert bar.maximum() > 0
+            bar.setValue(bar.maximum())
+            assert scroll.widget().y() < 0
+            bar.setValue(0)
+            scroll.setMinimumSize(0, 0)
+            scroll.setMaximumSize(16777215, 16777215)
+            yield
+            assert bar.maximum() == 0
+            menu_button().click()
+            yield
+            menu = widgets(QMenu)[0]
+            QTest.mouseClick(menu, Qt.LeftButton, pos=menu.actionGeometry(sharing("selection")).center())
             yield
             assert a.state.selected == second.state.selected and not a.state.visibility.hidden
             assert a.state.camera != second.state.camera
-            sharing("visibility").click()
+            assert menu.isVisible() and sharing("selection").isChecked()
+            menu.setActiveAction(sharing("visibility"))
+            QTest.keyClick(menu, Qt.Key_Space)
             yield
             assert a.state.visibility.hidden == second.state.visibility.hidden == {path}
-            sharing("camera").click()
+            assert menu.isVisible() and sharing("visibility").isChecked()
+            QTest.mouseClick(menu, Qt.LeftButton, pos=menu.actionGeometry(sharing("camera")).center())
             yield
             assert a.state.camera == second.state.camera != initial.camera
+            assert menu.isVisible() and sharing("camera").isChecked()
+            QTest.keyClick(menu, Qt.Key_Escape)
+            yield
+            assert not widgets(QMenu)
             before = desk.timeline.manager.undo_count
             second.command("begin-drag")
             second.command("move", (15, 7, 400))
@@ -169,7 +195,7 @@ PYTHONOPENSCAD_MODELS = [box, ball]
             yield
             assert all(sharing(k).isChecked() for k in ("selection", "visibility", "camera"))
             for key in ("selection", "visibility", "camera"):
-                sharing(key).click()
+                sharing(key).trigger()
                 yield
             assert a.state.camera == second.state.camera
             second.command("fit")
@@ -316,14 +342,15 @@ PYTHONOPENSCAD_MODELS = [box, ball]
             panel("file-4-close")
             yield
             assert shapes not in desk.files
-            with patch("anchorscad_desktop.worker.subprocess.Popen") as launch:
+            # Patch only this worker. Linux GL discovery uses subprocess for ldconfig.
+            with patch("anchorscad_desktop.worker.subprocess") as worker_process:
                 panel("undo")
                 yield
                 assert canvas(shapes).state.scene.name == "Enclosure / one_face"
                 panel("redo")
                 yield
                 assert shapes not in desk.files
-                launch.assert_not_called()
+                worker_process.Popen.assert_not_called()
             assert canvas(spindle).state.camera == initial.camera
             panel("settings")
             yield

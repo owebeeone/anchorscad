@@ -92,7 +92,7 @@ The first command lists the shapes and examples without building them. The secon
 
 Choose **Tools → New view** to open another tab beside the current model. It copies the current camera, selection and visibility and reuses the geometry without running Python again. **Tools → Parts** opens the matching panel. The viewer and its Parts tab have the same number, such as ① or ②.
 
-By default the views work independently. Mix any of these switches at the top of Parts when two or more views of the same model are open.
+By default the views work independently. Open **Sharing ▾** at the top of Parts when two or more views of the same model are open. Click as many options as you need, then press **Esc** or click outside the menu. In short panes you can scroll the entire panel to reach the controls and tree.
 
 | Switch | What stays in sync |
 | --- | --- |
