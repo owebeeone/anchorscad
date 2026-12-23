@@ -9,7 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from glial import JSON, Scope, Store
-from grip_core import create_atom_value_tap as atom
+from grip_core import Grok, create_atom_value_tap as atom
 from gryth import ToolLink
 from gryth_pyrolyze import Desktop, Navigation
 from pyrolyze.magic_tabs import PaneGroup, Rejected
@@ -21,7 +21,7 @@ from .scene import Scene, load_scene, load_stl, split_build
 from .selection import model_keys, select_model
 from .view_state import AssemblyView, publish
 from .history import Timeline, DocumentState
-from .grips import ViewerGrips, ViewTap
+from .grips import CATALOG, REGISTRY, ViewTap
 from .worker import PythonWorker, interpreter
 
 
@@ -80,16 +80,17 @@ def address(path):
 
 class ViewerDesk(Desktop):
     def __init__(self, directory):
-        super().__init__(backend="qt6", navigation=Navigation("AnchorSCAD", menu_only=True, overlay=True),
+        super().__init__(backend="qt6", grok=Grok(REGISTRY),
+                         navigation=Navigation("AnchorSCAD", menu_only=True, overlay=True),
                          layout="main", lazy_panes={
                              "compare": lambda layout: PaneGroup((layout, "compare"), weights=(1, 1)),
                              "side": lambda layout: PaneGroup((layout, "side"), weights=(7, 3)),
                          })
         self.directory = directory or Path.home() / ".anchorscad" / "viewer"
-        self.grips = ViewerGrips(self.keys.registry)
-        self.view_tap = ViewTap(self.grips)
+        self.owns_grok = True  # The desk created this graph and closes it on shutdown.
+        self.view_tap = ViewTap()
         self.files = {}
-        self.catalog = atom(self.grips.CATALOG, initial=())
+        self.catalog = atom(CATALOG, initial=())
         self.preferences = _assembly.BackgroundPreferences(self, Store(self.directory))
         self.timeline = Timeline(self)
         self.add(partial(_explorer.plugin, desk=self, preferences=self.preferences))

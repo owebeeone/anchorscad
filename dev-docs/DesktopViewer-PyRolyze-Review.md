@@ -17,6 +17,6 @@ The viewer now describes each [viewport and Parts outline](../src/anchorscad_des
 
 ## View routing
 
-[ViewerGrips](../src/anchorscad_desktop/grips.py) declares typed contracts once per Gryth desk. The weather demo in grip-pyrolyze uses a destination location for each column. Here a viewport and its Parts panels supply the same `VIEW` destination parameter. A single desk-level `ViewTap` resolves `SCENE`, `CAMERA`, `VISIBILITY`, `SELECTION`, `TOOLS` and `SHARING` for each destination. All tabs read the same grip names.
+[Module-level grips](../src/anchorscad_desktop/grips.py) define typed keys once. Each Gryth desk owns a separate Grok and its own values and subscriptions. The weather demo in grip-pyrolyze uses a destination location for each column. Here a viewport and its Parts panels supply the same `VIEW` destination parameter. A single desk-level `ViewTap` resolves `SCENE`, `CAMERA`, `VISIBILITY`, `SELECTION`, `TOOLS` and `SHARING` for each destination. All tabs read the same grip names.
 
 Each channel contains the current projections for one view. Commands stay guarded by their tab lifetime. YIDL delivers changed values to the relevant channel. A camera change reaches only destinations that read the camera for that view. The [routing regression](../tests/test_desktop_assembly.py) retargets a Parts consumer between two channels and checks that a camera edit leaves unrelated consumers alone.

@@ -2,13 +2,18 @@
 """Gryth tool factories and GRIP bindings for the model viewer."""
 from glial import JSON, Scope
 from grip_core import create_atom_value_tap as atom
-from grip_pyrolyze import use_grip
+from gryth_pyrolyze.binding import Binding
 from gryth import Plugin, Tool, ToolLink
 from gryth_pyrolyze.check_menu import CheckMenu
 from pyrolyze.api import pyrolyze
 from pyrolyze_qt6.generated_library import PySide6UiLibrary as Q
 from pyrolyze_qt6.extensions.inspection import SurfaceBinding, inspection
 
+from .grips import (
+    use_grip,
+    CAMERA, COMMAND, GROUP, HISTORY, IS_VIEW, MOUNT, NAVIGATE, PALETTE, SCENE, SELECTION,
+    SET_OPTION, SHARING, SHARING_MENU, THEME_COLORS, TITLE, TOOLS, VIEW, VISIBILITY,
+)
 from .widgets import parts, viewport
 from .view_state import ViewState, PartsState
 
@@ -30,7 +35,7 @@ class BackgroundPreferences:
                                    color_overrides=saved.get("colors", ()))
         except (ValueError, TypeError):
             pass  # Ignore invalid or obsolete appearance records.
-        self.title = atom(desk.grips.TITLE, initial=saved.get("title") is not False)
+        self.title = atom(TITLE, initial=saved.get("title") is not False)
         self.initial = self.snapshot()
 
     def snapshot(self):
@@ -44,37 +49,42 @@ class BackgroundPreferences:
 
 
 @pyrolyze
-def assembly_tab(tab):
-    g = tab.desk.grips
-    owner = use_grip(g.MOUNT)
-    scene = use_grip(g.SCENE)
-    visibility = use_grip(g.VISIBILITY)
-    selection = use_grip(g.SELECTION)
-    choose = use_grip(g.SET_OPTION)
-    command = use_grip(g.COMMAND)
-    open_tool = use_grip(g.NAVIGATE)
-    is_view = use_grip(g.IS_VIEW)
+def assembly_tab(_tab: Binding):
+    owner = use_grip(MOUNT)
+    scene = use_grip(SCENE)
+    visibility = use_grip(VISIBILITY)
+    selection = use_grip(SELECTION)
+    choose = use_grip(SET_OPTION)
+    command = use_grip(COMMAND)
+    open_tool = use_grip(NAVIGATE)
+    is_view = use_grip(IS_VIEW)
+    if owner is None or scene is None or visibility is None or command is None:
+        return
     if is_view:
-        camera = use_grip(g.CAMERA)
-        availability = use_grip(g.HISTORY)
-        colors = use_grip(tab.keys.THEME_COLORS)
-        mode = use_grip(g.TOOLS)
-        title = use_grip(g.TITLE)
-        theme = use_grip(tab.keys.PALETTE)
+        camera = use_grip(CAMERA)
+        availability = use_grip(HISTORY)
+        colors = use_grip(THEME_COLORS)
+        mode = use_grip(TOOLS)
+        title = use_grip(TITLE)
+        theme = use_grip(PALETTE)
+        if camera is None or colors is None:
+            return
         state = ViewState(scene, camera, visibility, selection)
         spec = viewport(state, mode, command, open_tool, choose, colors[BACKGROUND], availability, theme, title)
         inspection(owner, spec)
     else:
-        mode = use_grip(g.GROUP)
+        mode = use_grip(GROUP)
         spec = parts(PartsState(scene, visibility, selection), mode, command, open_tool, choose)
-        sharing = use_grip(g.SHARING)
+        sharing = use_grip(SHARING)
         with Q.CQScrollArea(objectName="assembly.parts-scroll", widgetResizable=True,
                             styleSheet="QScrollArea { border: 0; }"):
             with Q.CQWidget(minimumHeight=172 if sharing[0] else 136):
                 with Q.CQVBoxLayout():
                     if sharing[0]:
-                        menu = use_grip(g.SHARING_MENU)
-                        palette = use_grip(tab.keys.PALETTE)
+                        menu = use_grip(SHARING_MENU)
+                        palette = use_grip(PALETTE)
+                        if menu is None:
+                            return
                         count = sum(sharing[1:])
                         with Q.CQPushButton(f"Sharing ({count})  ▾" if count else "Sharing  ▾",
                                              objectName="assembly.sharing", accessibleName="View sharing",
@@ -90,7 +100,6 @@ def assembly_tab(tab):
 
 
 def plugin(keys, *, desk, view, prefix, label):
-    g = desk.grips
     def navigate(name):
         if name == "new-view":
             return view.new_view()
@@ -107,16 +116,16 @@ def plugin(keys, *, desk, view, prefix, label):
             if factory is viewport and view.parent is not None:
                 view.tab_id = seed.id
                 seed.cleanup(view.release_view)
-            grouping = view.tools if factory is viewport else atom(g.GROUP, initial=0)
+            grouping = view.tools if factory is viewport else atom(GROUP, initial=0)
             local = () if factory is viewport else (
-                grouping, atom(g.SHARING_MENU, initial=CheckMenu(desk.host.module)))
+                grouping, atom(SHARING_MENU, initial=CheckMenu(desk.host.module)))
             return (*local,
-                    atom(g.IS_VIEW, initial=factory is viewport),
-                    atom(g.VIEW, initial=view.channel),
-                    atom(g.NAVIGATE, initial=seed.guard(navigate)),
-                    atom(g.SET_OPTION, initial=seed.guard(grouping.set)),
-                    atom(g.MOUNT, initial=SurfaceBinding()),
-                    atom(g.COMMAND, initial=seed.guard(view.command)))
+                    atom(IS_VIEW, initial=factory is viewport),
+                    atom(VIEW, initial=view.channel),
+                    atom(NAVIGATE, initial=seed.guard(navigate)),
+                    atom(SET_OPTION, initial=seed.guard(grouping.set)),
+                    atom(MOUNT, initial=SurfaceBinding()),
+                    atom(COMMAND, initial=seed.guard(view.command)))
         return Tool(title, views={"qt6": assembly_tab}, role=role, tab_taps=seeds)
 
     number = view.record.number if view.parent is not None else 1

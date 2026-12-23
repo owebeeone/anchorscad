@@ -4,12 +4,17 @@ from dataclasses import replace
 from functools import partial
 
 from grip_core import create_atom_value_tap as atom
-from grip_pyrolyze import use_grip
+from gryth_pyrolyze.binding import Binding
 from gryth_pyrolyze.components import settings_plugin
 from gryth_pyrolyze.shell import Item, settings_form
 from pyrolyze.api import ComponentRef, pyrolyze
 from pyrolyze_qt6.extensions.interactions import confirm, warning
 
+from .grips import (
+    use_grip,
+    APPLY_LIMIT, COLOR_DRAFTS, EDIT_COLORS, EDIT_LIMIT, LIMIT, SETTINGS_PANEL, TITLE,
+    TOGGLE_TITLE,
+)
 from ._explorer import CatalogPanel
 
 
@@ -49,15 +54,14 @@ def history_rows(state, edit, apply, allowed):
 
 
 @pyrolyze
-def settings(tab):
-    g = tab.desk.grips
+def settings(tab: Binding):
     keys = tab.keys
-    panel = use_grip(g.SETTINGS_PANEL)
-    state = use_grip(g.LIMIT)
-    edit = use_grip(g.EDIT_LIMIT)
-    apply = use_grip(g.APPLY_LIMIT)
-    drafts = use_grip(g.COLOR_DRAFTS)
-    colors = use_grip(g.EDIT_COLORS)
+    panel = use_grip(SETTINGS_PANEL)
+    state = use_grip(LIMIT)
+    edit = use_grip(EDIT_LIMIT)
+    apply = use_grip(APPLY_LIMIT)
+    drafts = use_grip(COLOR_DRAFTS)
+    colors = use_grip(EDIT_COLORS)
     appearance = use_grip(keys.APPEARANCE)
     change = use_grip(keys.SET_APPEARANCE)
     reset = use_grip(keys.RESET_LAYOUT)
@@ -66,8 +70,10 @@ def settings(tab):
     status = use_grip(keys.IMAGE_STATUS)
     registry = use_grip(keys.REGISTRY)
     notice = use_grip(tab.desk.notice_key)
-    title = use_grip(g.TITLE)
-    toggle = use_grip(g.TOGGLE_TITLE)
+    title = use_grip(TITLE)
+    toggle = use_grip(TOGGLE_TITLE)
+    if panel is None:
+        return
     items = history_rows(state, edit, apply, not read_only)
     items.append(Item("viewport", "heading", "Viewport"))
     items.append(Item("model-title", "check", "Show model title in 3D views", toggle, title, not read_only))
@@ -79,7 +85,6 @@ def settings(tab):
 
 
 def plugin(keys, *, timeline, preferences):
-    g = timeline.desk.grips
     standard = settings_plugin(keys)
     tool = standard.tools["gryth.settings"]
 
@@ -90,8 +95,8 @@ def plugin(keys, *, timeline, preferences):
         def state(text):
             return manager.max_undo_steps, default, text
 
-        limit = atom(g.LIMIT, initial=state(display(manager.max_undo_steps)))
-        drafts = atom(g.COLOR_DRAFTS, initial={})
+        limit = atom(LIMIT, initial=state(display(manager.max_undo_steps)))
+        drafts = atom(COLOR_DRAFTS, initial={})
 
         def edit(text):
             limit.set(state(text))
@@ -115,12 +120,12 @@ def plugin(keys, *, timeline, preferences):
             title = preferences.title
             title.set(not title.get())
 
-        return (atom(g.TOGGLE_TITLE, initial=seed.guard(toggle_title)),
-                atom(g.SETTINGS_PANEL, initial=CatalogPanel()),
+        return (atom(TOGGLE_TITLE, initial=seed.guard(toggle_title)),
+                atom(SETTINGS_PANEL, initial=CatalogPanel()),
                 limit, drafts,
-                atom(g.EDIT_LIMIT, initial=seed.guard(edit)),
-                atom(g.APPLY_LIMIT, initial=seed.guard(apply)),
-                atom(g.EDIT_COLORS, initial=seed.guard(drafts.set)))
+                atom(EDIT_LIMIT, initial=seed.guard(edit)),
+                atom(APPLY_LIMIT, initial=seed.guard(apply)),
+                atom(EDIT_COLORS, initial=seed.guard(drafts.set)))
 
     extended = replace(tool, views={**tool.views, "qt6": settings}, tab_taps=seeds)
     return replace(standard, tools={**standard.tools, "gryth.settings": extended})

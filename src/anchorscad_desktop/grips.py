@@ -1,20 +1,22 @@
 """Typed desktop contracts. One shared projection tap serves every view and Parts tab."""
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, TypeVar, Generic
+from typing import Any, TYPE_CHECKING, TypeVar, Generic
 
-from grip_core import BaseTap, Grip, GripContext, GripRegistry
+from grip_core import BaseTap, Grip, GripRegistry
+from grip_core.core.interfaces import GripContext
 
 from .scene import Scene
+from .view_state import CameraState, Instance, VisibilityState
 
 if TYPE_CHECKING:
     from gryth_pyrolyze.check_menu import CheckMenu
     from pyrolyze_qt6.extensions.inspection import SurfaceBinding
+    from gryth_pyrolyze.appearance import Theme
     from ._explorer import CatalogPanel
-    from .view_state import CameraState, Instance, VisibilityState
 
 Tools = tuple[int, int, bool]
 Sharing = tuple[bool, bool, bool, bool]
@@ -23,40 +25,11 @@ Limit = tuple[int | None, int | None, str]
 T = TypeVar("T")
 
 
-class ViewerGrips:
-    """Use Gryth's desk registry instead of a process-global registry."""
-
-    def __init__(self, registry: GripRegistry):
-        from .view_state import CameraState, VisibilityState
-
-        define_grip = partial(registry.find_or_add, scope="anchorscad")
-        self.VIEW: Grip[ViewChannel | None] = define_grip("View", value_type=ViewChannel)
-        self.SCENE: Grip[Scene | None] = define_grip("Scene", value_type=Scene)
-        self.CAMERA: Grip[CameraState | None] = define_grip("Camera", value_type=CameraState)
-        self.VISIBILITY: Grip[VisibilityState | None] = define_grip("Visibility", value_type=VisibilityState)
-        self.SELECTION: Grip[frozenset[Instance]] = define_grip("Selection", frozenset())
-        self.TOOLS: Grip[Tools] = define_grip("Tools", (10, 42, False))
-        self.SHARING: Grip[Sharing] = define_grip("Sharing", (False, False, False, False))
-
-        self.GROUP: Grip[int] = define_grip("Group", 0)
-        self.IS_VIEW: Grip[bool] = define_grip("IsView", False)
-        self.TITLE: Grip[bool] = define_grip("Title", True)
-        self.HISTORY: Grip[tuple[bool, bool]] = define_grip("History", (False, False))
-        self.CATALOG: Grip[Catalog] = define_grip("Catalog", ())
-        self.LIMIT: Grip[Limit | None] = define_grip("Limit", value_type=tuple)
-        self.MOUNT: Grip[SurfaceBinding | None] = define_grip("Mount", value_type=object)
-        self.SHARING_MENU: Grip[CheckMenu | None] = define_grip("SharingMenu", value_type=object)
-        self.PANEL: Grip[CatalogPanel | None] = define_grip("Panel", value_type=object)
-        self.SETTINGS_PANEL: Grip[CatalogPanel | None] = define_grip("SettingsPanel", value_type=object)
-        self.COLOR_DRAFTS: Grip[dict[str, str] | None] = define_grip("ColorDrafts", value_type=dict)
-        self.NAVIGATE: Grip[Callable[[str], object] | None] = define_grip("Navigate", value_type=object)
-        self.MANAGE: Grip[Callable[..., object] | None] = define_grip("Manage", value_type=object)
-        self.COMMAND: Grip[Callable[..., object] | None] = define_grip("Command", value_type=object)
-        self.SET_OPTION: Grip[Callable[[int | Tools], None] | None] = define_grip("SetOption", value_type=object)
-        self.EDIT_LIMIT: Grip[Callable[[str], None] | None] = define_grip("EditLimit", value_type=object)
-        self.APPLY_LIMIT: Grip[Callable[[], None] | None] = define_grip("ApplyLimit", value_type=object)
-        self.TOGGLE_TITLE: Grip[Callable[[], None] | None] = define_grip("ToggleTitle", value_type=object)
-        self.EDIT_COLORS: Grip[Callable[[dict], None] | None] = define_grip("EditColors", value_type=object)
+if TYPE_CHECKING:
+    # Inside @pyrolyze an assignment binds the current value of the store ref.
+    def use_grip(grip: Grip[T]) -> T: ...
+else:
+    from grip_pyrolyze import use_grip
 
 
 class ViewField(Generic[T]):
@@ -86,11 +59,55 @@ class ViewChannel:
         return field
 
 
+# Only keys are global. Each desk owns its Grok, taps and destination contexts.
+REGISTRY = GripRegistry()
+define_grip = partial(REGISTRY.add, scope="anchorscad")
+VIEW: Grip[ViewChannel | None] = define_grip("View", value_type=ViewChannel)
+SCENE: Grip[Scene | None] = define_grip("Scene", value_type=Scene)
+CAMERA: Grip[CameraState | None] = define_grip("Camera", value_type=CameraState)
+VISIBILITY: Grip[VisibilityState | None] = define_grip("Visibility", value_type=VisibilityState)
+SELECTION: Grip[frozenset[Instance]] = define_grip("Selection", frozenset())
+TOOLS: Grip[Tools] = define_grip("Tools", (10, 42, False))
+SHARING: Grip[Sharing] = define_grip("Sharing", (False, False, False, False))
+
+GROUP: Grip[int] = define_grip("Group", 0)
+IS_VIEW: Grip[bool] = define_grip("IsView", False)
+TITLE: Grip[bool] = define_grip("Title", True)
+HISTORY: Grip[tuple[bool, bool]] = define_grip("History", (False, False))
+CATALOG: Grip[Catalog] = define_grip("Catalog", ())
+LIMIT: Grip[Limit | None] = define_grip("Limit", value_type=tuple)
+
+
+def object_grip(name: str, *, scope: str = "anchorscad") -> Grip[Any]:
+    """Opaque handles and callbacks use object at runtime and explicit types below."""
+    return REGISTRY.find_or_add(name, scope=scope, value_type=object)
+
+
+MOUNT: Grip[SurfaceBinding | None] = object_grip("Mount")
+SHARING_MENU: Grip[CheckMenu | None] = object_grip("SharingMenu")
+PANEL: Grip[CatalogPanel | None] = object_grip("Panel")
+SETTINGS_PANEL: Grip[CatalogPanel | None] = object_grip("SettingsPanel")
+COLOR_DRAFTS: Grip[dict[str, str] | None] = define_grip("ColorDrafts", value_type=dict)
+NAVIGATE: Grip[Callable[[str], object] | None] = object_grip("Navigate")
+MANAGE: Grip[Callable[..., object] | None] = object_grip("Manage")
+COMMAND: Grip[Callable[..., object] | None] = object_grip("Command")
+SET_OPTION: Grip[Callable[[int | Tools], None] | None] = object_grip("SetOption")
+EDIT_LIMIT: Grip[Callable[[str], None] | None] = object_grip("EditLimit")
+APPLY_LIMIT: Grip[Callable[[], None] | None] = object_grip("ApplyLimit")
+TOGGLE_TITLE: Grip[Callable[[], None] | None] = object_grip("ToggleTitle")
+EDIT_COLORS: Grip[Callable[[dict], None] | None] = object_grip("EditColors")
+
+
+# Intern the same framework keys that Gryth resolves through Keys(registry).
+PALETTE: Grip[Theme | None] = object_grip("PALETTE", scope="gryth")
+THEME_COLORS: Grip[Mapping[str, str] | None] = object_grip("THEME_COLORS", scope="gryth")
+
+
 class ViewTap(BaseTap):
-    def __init__(self, g: ViewerGrips):
-        self.parameter = g.VIEW
-        super().__init__(provides=(g.SCENE, g.CAMERA, g.VISIBILITY, g.SELECTION, g.TOOLS, g.SHARING),
-                         destination_param_grips=(g.VIEW,))
+    def __init__(self):
+        self.parameter = VIEW
+        super().__init__(provides=(SCENE, CAMERA, VISIBILITY, SELECTION, TOOLS, SHARING),
+                         destination_param_grips=(VIEW,))
 
     def destinations(self):
         if self._producer is not None:

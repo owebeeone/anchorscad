@@ -243,6 +243,22 @@ def workspace(tmp_path):
         asyncio.run(host.shutdown())
 
 
+def test_global_grips_keep_desk_values_independent(workspace, tmp_path):
+    from anchorscad_desktop.grips import CATALOG, PALETTE
+    from anchorscad_desktop.workspace import ViewerDesk
+
+    other = ViewerDesk(tmp_path / "another-store")
+    try:
+        assert workspace.grok is not other.grok
+        assert workspace.keys.PALETTE is other.keys.PALETTE is PALETTE
+        assert workspace.grok.query(CATALOG, workspace.main).get()
+        assert other.grok.query(CATALOG, other.main).get() == ()
+    finally:
+        other.finish()
+        asyncio.run(other.shutdown())
+    assert workspace.grok.query(CATALOG, workspace.main).get()
+
+
 def test_domain_edits_are_selective_and_queued(workspace, tmp_path):
     from contextlib import ExitStack
     from unittest.mock import patch
@@ -430,7 +446,8 @@ def test_destination_parameter_routes_shared_grips(workspace, tmp_path):
     from grip_core import create_atom_value_tap
 
     desk = workspace
-    g = desk.grips
+    from anchorscad_desktop import grips as g
+    assert desk.grok.get_registry().get("anchorscad", "Scene") is g.SCENE
     assert desk.view_tap.destination_param_grips == (g.VIEW,)
     from anchorscad_desktop.view_state import CameraState
     assert g.GROUP.data_type is int and g.CAMERA.data_type is CameraState

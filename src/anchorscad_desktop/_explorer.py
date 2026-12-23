@@ -3,11 +3,16 @@
 from functools import partial
 
 from grip_core import create_atom_value_tap as atom
-from grip_pyrolyze import use_grip
+from gryth_pyrolyze.binding import Binding
 from gryth import Command, Plugin, ThemeColor, Tool
 from gryth_pyrolyze.appearance import THEMES
 from gryth_pyrolyze.shell import Item, Mount
 from pyrolyze.api import ComponentRef, pyrolyze
+
+from .grips import (
+    use_grip,
+    CATALOG, HISTORY, MANAGE, PANEL,
+)
 
 EXPLORER = "anchorscad.explorer"
 
@@ -16,7 +21,7 @@ class CatalogPanel:
     """Keep one native mount per binding while GRIP updates its rows."""
     owner = None
 
-    def present(self, tab, items):
+    def present(self, tab: Binding, items):
         if self.owner is None:
             self.owner = Mount(tab.desk.host, "page", tab)
         self.owner.set_items(items)
@@ -24,12 +29,13 @@ class CatalogPanel:
 
 
 @pyrolyze
-def explorer(tab):
-    g = tab.desk.grips
-    catalog = use_grip(g.CATALOG)
-    action = use_grip(g.MANAGE)
-    panel = use_grip(g.PANEL)
-    availability = use_grip(g.HISTORY)
+def explorer(tab: Binding):
+    catalog = use_grip(CATALOG)
+    action = use_grip(MANAGE)
+    panel = use_grip(PANEL)
+    availability = use_grip(HISTORY)
+    if panel is None:
+        return
     owner = panel.present(tab, rows(catalog, action, availability))
     view: ComponentRef[[object]] = tab.desk.host.module.panel
     view(owner)
@@ -62,11 +68,10 @@ def rows(catalog, action, availability):
 def plugin(keys, *, desk, preferences):
     from ._assembly import BACKGROUND
 
-    g = desk.grips
 
     def seeds(seed):
-        return (atom(g.PANEL, initial=CatalogPanel()),
-                atom(g.MANAGE, initial=seed.guard(desk.manage)),)
+        return (atom(PANEL, initial=CatalogPanel()),
+                atom(MANAGE, initial=seed.guard(desk.manage)),)
 
     return Plugin(keys.plugin("anchorscad.assembly"),
                   tools={EXPLORER: Tool("Models", views={"qt6": explorer}, role="crew", tab_taps=seeds)},

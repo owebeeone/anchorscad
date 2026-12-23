@@ -6,6 +6,7 @@ from grip_core import create_atom_value_tap as atom
 from pyrolyze_qt6.extensions.interactions import single_shot
 from yidl_undoable import UndoRedoManager, managed, subscribe, undoable
 
+from .grips import HISTORY
 from .view_state import ModelState, create_model, pose, publish
 
 
@@ -34,7 +35,7 @@ class Timeline:
             if limit is None or (type(limit) is int and limit >= 0):
                 self.manager.max_undo_steps = limit
         self.root = None
-        self.availability = atom(desk.grips.HISTORY, initial=(False, False))
+        self.availability = atom(HISTORY, initial=(False, False))
         self.sources = {}
         self.geometry = {}
         self.documents = {}

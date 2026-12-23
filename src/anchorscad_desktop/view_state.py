@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 
 from glial import JSON, Scope, Store
-from .grips import ViewChannel, ViewerGrips, ViewTap
 import numpy as np
 from yidl_undoable import UndoRedoManager, managed, subscribe, undoable
 
@@ -191,8 +190,8 @@ class AssemblyView:
         self.camera = record.camera
 
         # Standalone domain tests can also use a plain Gryth desk.
-        g = getattr(desk, "grips", None) or ViewerGrips(desk.keys.registry)
-        self.channel = ViewChannel(getattr(desk, "view_tap", None) or ViewTap(g))
+        from . import grips as g
+        self.channel = g.ViewChannel(getattr(desk, "view_tap", None) or g.ViewTap())
         field = self.channel.field
         self.tools = field(g.TOOLS, tuple(tools) if parent is None else parent.tools.get())
         self.scene_tap = field(g.SCENE, scene)
