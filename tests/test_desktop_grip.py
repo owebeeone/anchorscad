@@ -101,3 +101,20 @@ def test_gryth_exception_is_limited_to_one_site(monkeypatch):
     plugin = Path("src/anchorscad_desktop/plugins/bridge.py")
     monkeypatch.setitem(GRYTH_ALLOWLIST, (plugin, 1, "use_memo"), "invalid scope")
     assert hook_violations(source, plugin)
+
+
+def test_no_native_qt_in_application():
+    """Native event loops, widgets, dialogs and painting belong to the provider."""
+    errors = []
+    for path in DESKTOP.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf8"))):
+            if isinstance(node, ast.ImportFrom):
+                names = [node.module or ""]
+            elif isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            else:
+                continue
+            for name in names:
+                if name.startswith(("PySide", "PyQt", "qtpy", "shiboken")):
+                    errors.append(f"{path}:{node.lineno}: native Qt dependency {name}")
+    assert not errors, "\n".join(errors)

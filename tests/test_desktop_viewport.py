@@ -28,7 +28,7 @@ def smoke(directory, mode):
     from anchorscad_desktop.desktop import desktop
     from anchorscad_desktop.discovery import discover
     from anchorscad_desktop.view_state import fit
-    from anchorscad_desktop.widgets import Canvas, Parts
+    from pyrolyze_qt6.extensions.inspection import Canvas, CheckTree as Parts
 
     sample = Path(__file__).parents[1] / "dev-docs/viewer-samples/Spindle.3mf"
     with desktop(discover(sample), None, directory) as (desk, root):
@@ -171,7 +171,7 @@ def smoke(directory, mode):
             click("parts")
             yield
             assert widget(Parts) is first
-            click("add-parts")
+            click("extra")
             yield
             second = widget(Parts)
             assert second is not first
@@ -398,7 +398,9 @@ def smoke(directory, mode):
             assert changed == canvas.state.visibility.hidden
             desk.timeline.navigate("undo")
             yield
-            desk.dock(parts_id)
+            handle = next(iter(desk.host.captions.values())).float_header
+            QTest.mouseClick(handle, Qt.LeftButton)
+            QTest.mouseClick(handle, Qt.LeftButton)
             yield
             assert not desk.workbench.presentation.floating
             assert widget(Parts).grouping == 1

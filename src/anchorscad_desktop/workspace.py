@@ -13,8 +13,7 @@ from grip_core import create_atom_value_tap as atom
 from gryth import ToolLink
 from gryth_pyrolyze import Desktop, Navigation
 from pyrolyze.magic_tabs import PaneGroup, Rejected
-from PySide6.QtCore import QEvent, QObject, QTimer, Qt
-from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMessageBox, QWidget
+from pyrolyze_qt6.extensions import interactions as ui
 
 from . import _assembly, _explorer, _settings
 from .discovery import Document, discover
@@ -76,49 +75,6 @@ def read_source(path, python=None, *, trusted=False):
 
 def address(path):
     return Scope("anchorscad.source.v1", os.path.normcase(str(path)), "viewer", "selection").address()
-
-
-class ModelDrops(QObject):
-    """Handle external file copies on this desk, leaving Gryth tab drags alone."""
-
-    def __init__(self, desk, root):
-        super().__init__()
-        self.desk = desk
-        self.root = root
-        for window in root.windows:
-            window.setAcceptDrops(True)
-
-    def owns(self, window):
-        # Torn-out tabs live in child windows outside the main Qt root.
-        return window in self.root.windows or any(
-            caption.window() is window for caption in self.desk.host.captions.values())
-
-    def eventFilter(self, widget, event):
-        kind = event.type()
-        if kind == QEvent.Show and isinstance(widget, QWidget) and widget.isWindow():
-            if self.owns(widget):
-                widget.setAcceptDrops(True)
-        if kind not in (QEvent.DragEnter, QEvent.DragMove, QEvent.Drop):
-            return False
-        if (not isinstance(widget, QWidget) or not self.owns(widget.window())
-                or not event.possibleActions() & Qt.CopyAction or not event.mimeData().hasUrls()):
-            return False
-        paths = [Path(url.toLocalFile()) for url in event.mimeData().urls() if url.isLocalFile()]
-        models = [p for p in paths if p.suffix.lower() in (".3mf", ".stl", ".py")]
-        if not models:
-            return False
-        event.setDropAction(Qt.CopyAction)
-        event.accept()
-        if kind == QEvent.Drop:
-            # Finish the native drag before showing dialogs or mounting tabs.
-            self.desk.delivery.post(partial(self.open_files, tuple(dict.fromkeys(models))))
-        return True
-
-    def open_files(self, paths):
-        for path in paths:
-            if self.desk.stopping:
-                break
-            self.desk.manage("open", path)
 
 
 class ViewerDesk(Desktop):
@@ -256,7 +212,7 @@ class ViewerDesk(Desktop):
             if self.stopping:
                 return
             if any(t.tool_id in reg.plugin.tools and not t.released for t in self.sessions.values()):
-                QTimer.singleShot(50, release)
+                ui.defer(50, release)
             else:
                 asyncio.run(self.remove(reg))
         release()
@@ -294,7 +250,6 @@ class ViewerDesk(Desktop):
         return result
 
     def manage(self, action, path=None, token=None):
-        parent = QApplication.activeWindow()
         try:
             self.timeline.flush()
             if action in ("undo", "redo"):
@@ -309,42 +264,33 @@ class ViewerDesk(Desktop):
                 return self.close_file(path)
             if action == "open":
                 if path is None:
-                    path, _ = QFileDialog.getOpenFileName(
-                        parent, "Open model", "", "Models (*.3mf *.stl *.py)")
+                    path = ui.open_file("Open model", "Models (*.3mf *.stl *.py)")
                     if not path:
                         return
                 path = Path(path).resolve()
                 if path in self.files or path.suffix.lower() != ".py":
                     return self.load(path)
             previous = self.remembered(path).get("python")
-            python = self.choose_python(parent, path, previous, action == "change")
+            python = self.choose_python(path, previous, action == "change")
             if python is not None:
                 return self.load(path, python=python, trusted=True, replace=action == "change")
         except (Exception, SystemExit) as exc:
-            QMessageBox.warning(parent, "Could not open model", f"{path}\n{exc}")
+            ui.warning("Could not open model", f"{path}\n{exc}")
 
-    def choose_python(self, parent, path, previous, change):
+    def choose_python(self, path, previous, change):
         value = previous or str(interpreter())
         while True:
             if change:
-                value, ok = QInputDialog.getText(parent, "Python environment",
-                    "Python executable or virtual environment folder", text=value)
-                if not ok:
+                value = ui.prompt_text("Python environment", "Python executable or virtual environment folder", value)
+                if value is None:
                     return None
-            box = QMessageBox(parent)
-            box.setWindowTitle("Trust Python code?")
-            box.setTextFormat(Qt.PlainText)
-            box.setText(f"Open {path}?")
-            box.setInformativeText(f"This runs the file and its imports with your privileges. "
-                                   f"Only open trusted code.\n\nPython: {value}")
-            box.setStandardButtons(QMessageBox.Open | QMessageBox.Cancel)
-            box.setDefaultButton(QMessageBox.Cancel)
-            edit = box.addButton("Change Python...", QMessageBox.ActionRole)
-            result = box.exec()
-            if box.clickedButton() is edit:
-                change = True
-                continue
-            return interpreter(value.strip().strip('"')) if result == QMessageBox.Open else None
+            result = ui.confirm_open(
+                "Trust Python code?", f"Open {path}?",
+                f"This runs the file and its imports with your privileges. "
+                f"Only open trusted code.\n\nPython: {value}", "Change Python...")
+            if result != "alternate":
+                return interpreter(value.strip().strip('"')) if result == "open" else None
+            change = True
 
     def finish(self):
         if self.timeline:

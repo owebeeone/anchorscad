@@ -10,32 +10,21 @@ The optional desktop viewer opens **STL**, **portable 3MF**, **AnchorSCAD** and 
 
 Use **Python 3.12 or newer** in a virtual environment. The desktop viewer also needs a graphical session and an **OpenGL 3.3** driver. The examples below use the Python rendering pipeline and run without a separate OpenSCAD installation.
 
-### From a checkout
+Create a virtual environment with `python -m venv .venv`. Activate it with `.venv\Scripts\Activate.ps1` in Windows PowerShell or `source .venv/bin/activate` in Bash or Zsh. Install the viewer from PyPI.
 
-Clone this repository to get the sample files. Run the remaining examples from its root.
+```sh
+python -m pip install "anchorscad[desktop]"
+python -m pip check
+```
+
+For the model library and command-line inspector alone, run `python -m pip install anchorscad`. The [modelling API](https://github.com/owebeeone/anchorscad-core) is also available separately with `python -m pip install anchorscad-core`.
+
+Download the [sample files](https://github.com/owebeeone/anchorscad/tree/main/dev-docs/viewer-samples) and substitute their local paths below, or clone the repository to run the commands as written.
 
 ```sh
 git clone https://github.com/owebeeone/anchorscad.git
 cd anchorscad
-python -m venv .venv
 ```
-
-Activate the environment with `.venv\Scripts\Activate.ps1` in Windows PowerShell or `source .venv/bin/activate` in Bash or Zsh.
-
-For the model library and command-line inspector alone, run `python -m pip install .`. If you only need the modelling API, [AnchorSCAD Core](https://github.com/owebeeone/anchorscad-core) is available separately with `python -m pip install anchorscad-core`.
-
-**Desktop preview.** Until the desktop dependencies are published, the viewer requires access to the private Glial repository and a recent YIDL Undoable checkout. With GitHub SSH access, install both alongside the viewer.
-
-```sh
-git clone --depth 1 --branch codex/glial-taut-0121 git@github.com:owebeeone/glial-py.git ../glial-py
-git clone --depth 1 https://github.com/owebeeone/yidl-undoable.git ../yidl-undoable
-python -m pip install ".[desktop]" ../glial-py ../yidl-undoable
-python -m pip check
-```
-
-### From PyPI after publication
-
-Once AnchorSCAD and its desktop dependencies are published, install the viewer with `python -m pip install "anchorscad[desktop]"`. The [sample files](https://github.com/owebeeone/anchorscad/tree/main/dev-docs/viewer-samples) live in the repository. If you download an individual sample, use its local path in the commands below.
 
 ## Inspect a 3MF assembly
 
@@ -63,7 +52,7 @@ Drag files into the window or use **Tools → Open**. Each new model opens in a 
 
 ### Tear out a window
 
-Drag the **Parts** tab out of the main window to keep the part list on a second monitor. Selecting a row still highlights the matching geometry in its original view. Move the **Drag to dock** handle over the main window to reattach the panel.
+Drag the **Parts** tab out of the main window to keep the part list on a second monitor. Selecting a row still highlights the matching geometry in its original view. Double-click the blue **Drag to dock** handle to return Parts to its previous pane, or drag the handle over the main window to choose a new location.
 
 ![Detached Parts window with the retainer selected and a docking handle at the top](https://raw.githubusercontent.com/owebeeone/anchorscad/main/docs/images/desktop-parts-window.png)
 

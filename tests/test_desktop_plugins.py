@@ -26,7 +26,7 @@ def smoke(directory, mode):
     from PySide6.QtWidgets import (QApplication, QFileDialog, QInputDialog, QMessageBox,
                                    QPushButton)
     from anchorscad_desktop.desktop import desktop
-    from anchorscad_desktop.widgets import Canvas, Parts
+    from pyrolyze_qt6.extensions.inspection import Canvas, CheckTree as Parts
 
     samples = Path(__file__).resolve().parents[1] / "dev-docs/viewer-samples"
     spindle = samples / "Spindle.3mf"
@@ -64,6 +64,7 @@ PYTHONOPENSCAD_MODELS = [box, ball]
             matches = [c for c in widgets(Canvas) if c.state.scene.file == path]
             assert matches, (path, desk.errors, list(desk.files), [w.state.scene.file for w in widgets(Canvas)])
             c = matches[0]
+            c.grab()  # Force the pending paint after switching examples.
             assert c.image and c.renderer and not c.image.isNull()
             assert any(c.image.pixelColor(x, y).alpha() for x in range(0, c.width(), 8)
                        for y in range(0, c.height(), 8))

@@ -8,7 +8,7 @@ from grip_pyrolyze import use_grip
 from gryth_pyrolyze.components import settings_plugin
 from gryth_pyrolyze.shell import Item, settings_form
 from pyrolyze.api import ComponentRef, pyrolyze
-from PySide6.QtWidgets import QApplication, QMessageBox
+from pyrolyze_qt6.extensions.interactions import confirm, warning
 
 from ._explorer import CatalogPanel
 
@@ -95,21 +95,19 @@ def plugin(keys, *, timeline, preferences):
             limit.set(state(text))
 
         def apply():
-            parent = QApplication.activeWindow()
             try:
                 steps = parse(limit.get()[2])
                 if steps is not None and steps < manager.undo_count + manager.redo_count:
-                    answer = QMessageBox.question(
-                        parent, "Discard history?",
+                    answer = confirm(
+                        "Discard history?",
                         f"Keeping {steps} steps permanently discards older undo or redo history. "
-                        "Increasing the limit later cannot recover it. Apply this change?",
-                        QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel)
-                    if answer != QMessageBox.Yes:
+                        "Increasing the limit later cannot recover it. Apply this change?")
+                    if not answer:
                         return
                 timeline.resize(steps)
                 edit(display(steps))
             except (OSError, RuntimeError, ValueError) as exc:
-                QMessageBox.warning(parent, "Could not apply undo limit", str(exc))
+                warning("Could not apply undo limit", str(exc))
 
         def toggle_title():
             title = preferences.title

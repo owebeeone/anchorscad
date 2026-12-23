@@ -1,8 +1,6 @@
 """Depth-tested OpenGL rendering with a parallel instance-ID attachment."""
 import moderngl as gl
 import numpy as np
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QImage
 
 VERTEX = """
 #version 330
@@ -90,10 +88,7 @@ class Renderer:
                 self.program["selected"].value = part.path in state.selected
                 self.arrays[part.mesh].render()
             pixels = self.frame.read(components=4)
-            image = QImage(pixels, *size, QImage.Format_RGBA8888).mirrored()
-            if self.samples > 1:
-                return image.scaled(width, height, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-            return image
+            return pixels, size
 
     def pick(self, x, y):
         if not self.frame:

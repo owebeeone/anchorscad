@@ -3,9 +3,7 @@ from uuid import uuid4
 
 from glial import JSON, Scope
 from grip_core import create_atom_value_tap as atom
-from PySide6.QtCore import QObject, QEvent, QTimer, Qt
-from PySide6.QtWidgets import (QApplication, QLineEdit, QTextEdit, QPlainTextEdit,
-                               QAbstractSpinBox, QDialog)
+from pyrolyze_qt6.extensions.interactions import single_shot
 from yidl_undoable import UndoRedoManager, managed, subscribe, undoable
 
 from .view_state import ModelState, create_model, pose, publish
@@ -24,9 +22,8 @@ class WorkspaceState:
     colors: tuple[tuple[str, str, str], ...] = managed(default=())
 
 
-class Timeline(QObject):
+class Timeline:
     def __init__(self, desk):
-        super().__init__()
         self.desk = desk
         self.manager = UndoRedoManager(notification_queue=desk.delivery.post)
         self.default_limit = self.manager.max_undo_steps
@@ -44,9 +41,7 @@ class Timeline(QObject):
         self.closed = False
         self.ready = False
         self.gesture = None
-        self.timer = QTimer(self)
-        self.timer.setSingleShot(True)
-        self.timer.timeout.connect(self.flush)
+        self.timer = single_shot(self.flush)
         self.subscriptions = []
 
     def attach(self, source, token, state):
@@ -218,31 +213,11 @@ class Timeline(QObject):
         if entry and entry[0] is view:
             self.desk.open(ToolLink(entry[1].plugin.key.name + ".viewport"), region="main")
 
-    def eventFilter(self, widget, event):
-        if event.type() not in (QEvent.ShortcutOverride, QEvent.KeyPress):
-            return False
-        mods = event.modifiers()
-        if mods not in (Qt.ControlModifier, Qt.ControlModifier | Qt.ShiftModifier):
-            return False
-        if event.key() not in (Qt.Key_Z, Qt.Key_Y):
-            return False
-        focus = QApplication.focusWidget() or widget
-        if isinstance(focus, (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox)):
-            return False
-        if QApplication.activeModalWidget() or isinstance(focus.window(), QDialog):
-            return False
-        event.accept()
-        if event.type() == QEvent.KeyPress:
-            self.navigate("undo" if event.key() == Qt.Key_Z and mods == Qt.ControlModifier else "redo")
-        return True
-
     def close(self):
         if self.closed:
             return
         self.flush()
         self.closed = True
-        if QApplication.instance():
-            QApplication.instance().removeEventFilter(self)
         self.timer.stop()
         for unsubscribe in (*self.subscriptions, *self.documents.values()):
             unsubscribe()

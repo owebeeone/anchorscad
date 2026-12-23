@@ -8,20 +8,20 @@ from contextlib import contextmanager
 def desktop(filename, selected=None, directory=None, *, python=None, trust_python=False):
     import pyrolyze  # Install the component import hook before loading the plugins.
     from .discovery import Document
-    from .workspace import ModelDrops, ViewerDesk
+    from .workspace import ViewerDesk
+    from functools import partial
+    from pyrolyze_qt6.extensions.interactions import desktop_events
 
     desk = ViewerDesk(directory)
     try:
         path = filename.path if isinstance(filename, Document) else filename
         desk.load(path, selected, python=python, trusted=trust_python)
         root = desk.mount()
-        drops = ModelDrops(desk, root)
-        root.host.app.installEventFilter(desk.timeline)
-        root.host.app.installEventFilter(drops)
         try:
-            yield desk, root
+            with desktop_events(desk, root, suffixes=(".stl", ".3mf", ".py"),
+                                on_open=partial(desk.manage, "open"), on_history=desk.timeline.navigate):
+                yield desk, root
         finally:
-            root.host.app.removeEventFilter(drops)
             desk.host.close()
             root.close()
     finally:
