@@ -2,7 +2,6 @@
 """Gryth tool factories and GRIP bindings for the model viewer."""
 from glial import JSON, Scope
 from grip_core import create_atom_value_tap as atom
-from gryth_pyrolyze.binding import Binding
 from gryth import Plugin, Tool, ToolLink
 from gryth_pyrolyze.check_menu import CheckMenu
 from pyrolyze.api import pyrolyze
@@ -49,7 +48,7 @@ class BackgroundPreferences:
 
 
 @pyrolyze
-def assembly_tab(_tab: Binding):
+def assembly_tab():
     owner = use_grip(MOUNT)
     scene = use_grip(SCENE)
     visibility = use_grip(VISIBILITY)

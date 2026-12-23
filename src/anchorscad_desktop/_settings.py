@@ -4,7 +4,7 @@ from dataclasses import replace
 from functools import partial
 
 from grip_core import create_atom_value_tap as atom
-from gryth_pyrolyze.binding import Binding
+from gryth_pyrolyze import TAB
 from gryth_pyrolyze.components import settings_plugin
 from gryth_pyrolyze.shell import Item, settings_form
 from pyrolyze.api import ComponentRef, pyrolyze
@@ -54,7 +54,10 @@ def history_rows(state, edit, apply, allowed):
 
 
 @pyrolyze
-def settings(tab: Binding):
+def settings():
+    tab = use_grip(TAB)
+    if tab is None:
+        return
     keys = tab.keys
     panel = use_grip(SETTINGS_PANEL)
     state = use_grip(LIMIT)

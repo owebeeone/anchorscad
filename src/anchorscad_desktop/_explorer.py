@@ -3,9 +3,10 @@
 from functools import partial
 
 from grip_core import create_atom_value_tap as atom
-from gryth_pyrolyze.binding import Binding
 from gryth import Command, Plugin, ThemeColor, Tool
+from gryth_pyrolyze import TAB
 from gryth_pyrolyze.appearance import THEMES
+from gryth_pyrolyze.binding import Binding
 from gryth_pyrolyze.shell import Item, Mount
 from pyrolyze.api import ComponentRef, pyrolyze
 
@@ -29,7 +30,10 @@ class CatalogPanel:
 
 
 @pyrolyze
-def explorer(tab: Binding):
+def explorer():
+    tab = use_grip(TAB)
+    if tab is None:
+        return
     catalog = use_grip(CATALOG)
     action = use_grip(MANAGE)
     panel = use_grip(PANEL)
