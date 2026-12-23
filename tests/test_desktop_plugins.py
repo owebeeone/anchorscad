@@ -70,6 +70,15 @@ PYTHONOPENSCAD_MODELS = [box, ball]
                        for y in range(0, c.height(), 8))
             return c
 
+        def compare(first_id):
+            desk.compare(desk.sessions[first_id].tool_id)
+            # A split can take several event turns to mount and paint both views.
+            for _ in range(10):
+                yield
+                if {spindle, models} <= {c.state.scene.file for c in widgets(Canvas)}:
+                    return
+            raise AssertionError((desk.workbench.presentation, desk.errors))
+
         def click(c, key):
             c.parentWidget().findChild(QPushButton, "assembly." + key).click()
 
@@ -243,8 +252,7 @@ PYTHONOPENSCAD_MODELS = [box, ball]
             assert marker.read_text() == "MB"
             assert b.state.scene.name == "ball"
             assert not any(c.state.scene.file == spindle for c in widgets(Canvas))
-            desk.compare(desk.sessions[first_id].tool_id)
-            yield
+            yield from compare(first_id)
             a = canvas(spindle)
             b = canvas(models)
             assert a.isVisible() and b.isVisible()
@@ -264,8 +272,7 @@ PYTHONOPENSCAD_MODELS = [box, ball]
             assert len(desk.sessions) == 2 and len(desk.workbench.presentation.floating) == 1
             desk.dock(active)
             yield
-            desk.compare(desk.sessions[first_id].tool_id)
-            yield
+            yield from compare(first_id)
             a = canvas(spindle)
             b = canvas(models)
             click(b, "parts")
