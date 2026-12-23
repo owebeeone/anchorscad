@@ -1,1 +1,131 @@
-See [anchorscad-core](https://github.com/owebeeone/anchorscad-core) for up to date info.
+# AnchorSCAD
+
+Design parametric parts in Python and inspect them in a desktop 3D viewer. AnchorSCAD uses named **anchors** to position solids, cut holes and assemble parts. For example, you can align a bore with the centre of a cylinder and keep it centred as the cylinder changes size.
+
+The optional desktop viewer opens **STL**, **portable 3MF**, **AnchorSCAD** and **PythonOpenSCAD** files. You can explore an assembly by part or material, compare designs side by side and save the current view as a PNG.
+
+![AnchorSCAD showing a spindle assembly with the retainer highlighted in the 3D view and selected in the Parts tree](https://raw.githubusercontent.com/owebeeone/anchorscad/main/docs/images/desktop-spindle.png)
+
+## Install
+
+Use **Python 3.12 or newer** in a virtual environment. The desktop viewer also needs a graphical session and an **OpenGL 3.3** driver. The examples below use the Python rendering pipeline and run without a separate OpenSCAD installation.
+
+### From a checkout
+
+Clone this repository to get the sample files. Run the remaining examples from its root.
+
+```sh
+git clone https://github.com/owebeeone/anchorscad.git
+cd anchorscad
+python -m venv .venv
+```
+
+Activate the environment with `.venv\Scripts\Activate.ps1` in Windows PowerShell or `source .venv/bin/activate` in Bash or Zsh.
+
+For the model library and command-line inspector alone, run `python -m pip install .`. If you only need the modelling API, [AnchorSCAD Core](https://github.com/owebeeone/anchorscad-core) is available separately with `python -m pip install anchorscad-core`.
+
+**Desktop preview.** Until the desktop dependencies are published, the viewer requires access to the private Glial repository and a recent YIDL Undoable checkout. With GitHub SSH access, install both alongside the viewer.
+
+```sh
+git clone --depth 1 --branch codex/glial-taut-0121 git@github.com:owebeeone/glial-py.git ../glial-py
+git clone --depth 1 https://github.com/owebeeone/yidl-undoable.git ../yidl-undoable
+python -m pip install ".[desktop]" ../glial-py ../yidl-undoable
+python -m pip check
+```
+
+### From PyPI after publication
+
+Once AnchorSCAD and its desktop dependencies are published, install the viewer with `python -m pip install "anchorscad[desktop]"`. The [sample files](https://github.com/owebeeone/anchorscad/tree/main/dev-docs/viewer-samples) live in the repository. If you download an individual sample, use its local path in the commands below.
+
+## Inspect a 3MF assembly
+
+```sh
+anchorscad-desktop dev-docs/viewer-samples/Spindle.3mf
+```
+
+The spindle has 11 parts in six materials. Try removing the retainer from view to see what sits underneath.
+
+1. Expand **Tools** and choose **Parts**. Click **Retainer** to highlight it in the model.
+2. Clear its checkbox to hide it. Right-click **Bearing** and choose **Isolate** to see just the bearing.
+3. Choose **Restore all** in **Tools** to bring the assembly back. Switch the Parts selector from **Assembly** to **Materials** to select related parts together.
+4. Choose **PNG** to save the view with the current background and without the tabs, labels or palette.
+
+| Action | Control |
+| --- | --- |
+| Rotate | Left-drag |
+| Pan | Right-drag |
+| Zoom | Scroll, or drag down to zoom in and up to zoom out with the middle button or both left and right buttons |
+| Select or clear | Click a part or click empty space |
+| Frame visible parts | **Tools → Fit** |
+| Undo or redo | **Ctrl+Z** or **Ctrl+Y**. **Ctrl+Shift+Z** also redoes an edit. |
+
+Drag files into the window or use **Tools → Open**. Each new model opens in a tab. Reopening a loaded model focuses its existing view. The viewer accepts ASCII and binary STL files and portable 3MF assemblies. It does not open native `.scad` source or every slicer-specific 3MF extension.
+
+### Tear out a window
+
+Drag the **Parts** tab out of the main window to keep the part list on a second monitor. Selecting a row still highlights the matching geometry in its original view. Move the **Drag to dock** handle over the main window to reattach the panel.
+
+![Detached Parts window with the retainer selected and a docking handle at the top](https://raw.githubusercontent.com/owebeeone/anchorscad/main/docs/images/desktop-parts-window.png)
+
+## Build a spacer in Python
+
+Save this as `spacer.py`. Both cylinders use the same centre anchor. Making the bore slightly taller than the body cuts all the way through both faces.
+
+```python
+import anchorscad as ad
+
+
+@ad.shape
+@ad.datatree(frozen=True)
+class Spacer(ad.CompositeShape):
+    height: float = 18
+    outer_radius: float = 12
+    bore_radius: float = 6
+
+    def build(self):
+        body = ad.Cylinder(h=self.height, r=self.outer_radius, fn=60)
+        bore = ad.Cylinder(h=self.height + 1, r=self.bore_radius, fn=60)
+        maker = body.solid("outer").at("centre")
+        maker.add(bore.hole("bore").at("centre"))
+        return maker
+```
+
+**Only open Python files you trust.** Both commands below execute the module and its imports with your permissions. The desktop uses a separate Python process, which does not sandbox the code. STL and 3MF files require no Python model execution.
+
+```sh
+anchorscad --trust-python spacer.py
+anchorscad-desktop --trust-python spacer.py
+```
+
+The first command lists the shapes and examples without building them. The second opens the model. Change `bore_radius` to `8`, then use **Models → Close file** and reopen the file to rebuild it. For a project with its own dependencies, pass `--venv path/to/venv` to `anchorscad-desktop` or choose **Change Python** in the trust dialog.
+
+## Compare two designs from one file
+
+[Coupling.py](https://github.com/owebeeone/anchorscad/blob/main/dev-docs/viewer-samples/Coupling.py) defines a flange and a coupling that adds an orange collar. It exposes two zero-argument PythonOpenSCAD builders in the list `PYTHONOPENSCAD_MODELS = [Flange, Coupling]`.
+
+```sh
+anchorscad --trust-python dev-docs/viewer-samples/Coupling.py
+anchorscad-desktop --trust-python --model 1 dev-docs/viewer-samples/Coupling.py
+```
+
+In **Tools → Models**, select **Flange**. In the flange view, choose **Tools → Compare**. Rotate either model independently to inspect the shared bolt pattern.
+
+![Two docked views in the dark theme showing the orange collar on the coupling at left and the bare blue flange at right](https://raw.githubusercontent.com/owebeeone/anchorscad/main/docs/images/desktop-compare.png)
+
+Python files open on the last model the first time. Use `--model 0` for the first model. For an AnchorSCAD file with multiple examples, try [Shapes.py](https://github.com/owebeeone/anchorscad/blob/main/dev-docs/viewer-samples/Shapes.py) and choose **Enclosure / one_face** in Models.
+
+## Resume a view
+
+Drag the dotted handle to move Tools. On normal close the viewer remembers the palette position and expansion, camera and part visibility for each model. **Settings → Viewport** controls the title under the tabs. **Settings → Plugin colors** changes the 3D background for the current theme.
+
+State lives in `~/.anchorscad/viewer`. Use `--state-dir` to try a separate set of preferences. Reopening a Python file still requires trust. Undo history lasts for the current session.
+
+## Further reading
+
+- [AnchorSCAD Core quick start](https://github.com/owebeeone/anchorscad-core#anchorscad-quick-start) covers shapes, anchors and assemblies.
+- [Viewer guide](https://github.com/owebeeone/anchorscad/blob/main/dev-docs/DesktopViewer-Discovery.md) covers model discovery, interpreter selection, supported geometry and undo.
+- [PythonOpenSCAD](https://github.com/owebeeone/pythonopenscad) provides the geometry and material pipeline.
+
+## License
+
+AnchorSCAD is licensed under the [GNU Lesser General Public License, version 2.1 or later](https://github.com/owebeeone/anchorscad/blob/main/LICENSE) (`LGPL-2.1-or-later`).

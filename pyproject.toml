@@ -1,6 +1,6 @@
 [build-system]
 requires = [
-    "hatchling",
+    "hatchling>=1.27",
 ]
 build-backend = "hatchling.build"
 
@@ -10,12 +10,13 @@ version = "0.1.2"
 authors = [
     { name = "Gianni Mariani", email = "gianni@mariani.ws" },
 ]
-description = "Linear algebra API for AnchorSCAD. Includes GMatrix, GVector, translate, rotate, angle and more."
+description = "Parametric models in Python and an optional desktop viewer for AnchorSCAD, PythonOpenSCAD, 3MF and STL."
 readme = "README.md"
+license = "LGPL-2.1-or-later"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 classifiers = [
     "Programming Language :: Python :: 3",
-    "License :: OSI Approved :: GNU Lesser General Public License v2 or later (LGPLv2+)",
     "Operating System :: OS Independent",
 ]
 dependencies = [
@@ -69,6 +70,12 @@ dependencies = [
 
 [tool.hatch.build]
 exclude = ["**/*.old/**"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src", "/tests", "/dev-docs/viewer-samples", "/docs/images/desktop-*.png",
+    "/README.md", "/LICENSE", "/pyproject.toml",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = [
