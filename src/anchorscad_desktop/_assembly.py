@@ -109,7 +109,7 @@ def plugin(keys, *, desk, view, prefix, label):
                 seed.cleanup(view.release_view)
             grouping = view.tools if factory is viewport else atom(g.GROUP, initial=0)
             local = () if factory is viewport else (
-                grouping, atom(g.SHARING_MENU, initial=CheckMenu()))
+                grouping, atom(g.SHARING_MENU, initial=CheckMenu(desk.host.module)))
             return (*local,
                     atom(g.IS_VIEW, initial=factory is viewport),
                     atom(g.VIEW, initial=view.channel),
