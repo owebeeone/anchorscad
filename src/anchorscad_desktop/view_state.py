@@ -30,7 +30,7 @@ class CameraState:
     def basis(self):
         return np.asarray(self.orientation)
 
-    def rotate(self, dx, dy):
+    def rotate(self, dx, dy, pivot=None):
         """Apply a screen-plane delta in pixels, with positive y pointing up."""
         distance = hypot(dx, dy)
         if not distance:
@@ -41,17 +41,26 @@ class CameraState:
         skew = np.array([[0, 0, y], [0, 0, -x], [-y, x, 0]])
         rotation = np.eye(3) + sin(angle)*skew + (1-cos(angle))*(skew @ skew)
         rows = rotation @ self.basis()
-        return replace(self, orientation=tuple(tuple(map(float, row)) for row in rows))
+        # Keep the pivot at the same eye-space position, even after a pan.
+        target = self.target
+        if pivot is not None and pivot != self.target:
+            offset = np.subtract(self.target, pivot) @ self.basis().T
+            target = tuple(map(float, pivot + offset @ rows))
+        return replace(self, target=target, orientation=tuple(tuple(map(float, row)) for row in rows))
 
-    def move(self, dx, dy, side, pan=False):
+    def move(self, dx, dy, side, pan=False, *, pivot=None):
         """Convert Qt's downward y axis at the input boundary."""
         if not pan:
-            return self.rotate(dx, -dy)
+            return self.rotate(dx, -dy, pivot)
         shift = np.array([-dx, dy, 0]) @ self.basis() * self.span / max(1, side)
         return replace(self, target=tuple(map(float, self.target + shift)))
 
-    def zoom(self, steps):
-        return replace(self, span=max(1e-8, min(1e12, self.span * .82**steps)))
+    def zoom(self, steps, u=0., v=0.):
+        span = max(1e-8, min(1e12, self.span * .82**steps))
+        # The projection denominator is span (orthographic) or span - 0.8*z
+        # (perspective). Translating parallel to the screen leaves z unchanged.
+        shift = (self.span - span) * (np.array([u, v, 0.]) @ self.basis())
+        return replace(self, span=span, target=tuple(map(float, self.target + shift)))
 
 
 @dataclass(frozen=True)
@@ -210,6 +219,7 @@ class AssemblyView:
         self.closed = False
         self.timeline = getattr(desk, "timeline", None)
         self.scene = scene
+        self._orbit_bounds = None
         self.source = source
         self.token = token
         self.desk = desk
@@ -366,6 +376,15 @@ class AssemblyView:
         else:
             yield self
 
+    def orbit_pivot(self):
+        # Reuse Fit's visible bounds across drag events until the model changes.
+        hidden = self.record.hidden
+        cached = self._orbit_bounds
+        if cached is None or cached[0] is not self.scene or cached[1] != hidden:
+            bounds = fit(self.scene, hidden)
+            self._orbit_bounds = self.scene, hidden, bounds.target if bounds else None
+        return self._orbit_bounds[2]
+
     def preview_camera(self, value):
         for view in self.camera_views():
             publish(view.camera_tap, value)
@@ -397,8 +416,7 @@ class AssemblyView:
                 return timeline.flush()
             if name == "wheel":
                 timeline.begin(self, "wheel")
-                name = "zoom"
-            if name not in ("move", "zoom") or not timeline.previewing(self):
+            if name not in ("move", "zoom", "wheel") or not timeline.previewing(self):
                 timeline.flush()
         if name in ("undo", "redo"):
             return getattr(self.history, name)()
@@ -439,13 +457,15 @@ class AssemblyView:
                 with self.history.begin():
                     self.set_parts("selected", selected)
             return
+        if name == "wheel":
+            name = "zoom"
         if name in ("camera", "move", "zoom", "fit"):
             preview = timeline and timeline.previewing(self)
             camera = self.camera_tap.get() if preview else pose(self.camera)
             if name == "move":
-                value = camera.move(*value)
+                value = camera.move(*value, pivot=self.orbit_pivot())
             elif name == "zoom":
-                value = camera.zoom(value)
+                value = camera.zoom(*value) if isinstance(value, tuple) else camera.zoom(value)
             elif name == "fit":
                 value = fit(self.scene, record.hidden, camera)
             if preview:

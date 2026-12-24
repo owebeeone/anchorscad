@@ -9,6 +9,10 @@ def test_assembly_viewport(tmp_path):
     run_viewport(tmp_path, "exercise", "restore")
 
 
+def test_camera_navigation(tmp_path):
+    run_viewport(tmp_path, "navigation")
+
+
 def test_viewer_settings_panel(tmp_path):
     run_viewport(tmp_path, "display")
 
@@ -68,6 +72,9 @@ def smoke(directory, mode):
                 assert canvas.show_title
                 click("tools")
             yield
+            if mode == "navigation":
+                yield from navigation_steps(canvas, canvas.rect().center())
+                return
             if mode == "display":
                 yield from viewer_settings_steps(canvas)
                 return
@@ -305,93 +312,7 @@ def smoke(directory, mode):
             second.setMaximumWidth(16777215)
             yield
             assert not tree.compact
-            start = canvas.state.camera
-            # Several successive events before a repaint must compose in order.
-            offsets = [QPoint(31, 20), QPoint(14, 63)]
-            expected = start.rotate(31, -20).rotate(-17, -43)
-            for origin in (point, QPoint(5, 5)):
-                QTest.mousePress(canvas, Qt.LeftButton, pos=origin)
-                for offset in offsets:
-                    QTest.mouseMove(canvas, origin + offset)
-                yield
-                np.testing.assert_allclose(canvas.state.camera.basis(), expected.basis(), atol=1e-12)
-                QTest.mouseMove(canvas, origin + offsets[0])
-                QTest.mouseMove(canvas, origin)
-                QTest.mouseRelease(canvas, Qt.LeftButton, pos=origin)
-                yield
-                np.testing.assert_allclose(canvas.state.camera.basis(), start.basis(), atol=1e-12)
-                assert canvas.state.selected == selected
-            side = min(canvas.width(), canvas.height())
-            for first_key, second_key in ((Qt.LeftButton, Qt.RightButton),
-                                          (Qt.RightButton, Qt.LeftButton)):
-                before = canvas.state.camera
-                QTest.mousePress(canvas, first_key, pos=point)
-                join = point + QPoint(20, 8)
-                QTest.mouseMove(canvas, join)
-                QTest.mousePress(canvas, second_key, pos=join)
-                end = join + QPoint(12, 24)
-                QTest.mouseMove(canvas, end)
-                QTest.mouseRelease(canvas, second_key, pos=end)
-                yield
-                pan = first_key == Qt.RightButton
-                expected = before.move(20, 8, side, pan).zoom(1)
-                assert canvas.state.camera == expected
-                resumed = end + QPoint(6, -3)
-                QTest.mouseMove(canvas, resumed)
-                QTest.mouseRelease(canvas, first_key, pos=resumed)
-                yield
-                assert canvas.state.camera == expected.move(6, -3, side, pan)
-                assert canvas.state.selected == selected
-
-            before = canvas.state.camera
-            QTest.mousePress(canvas, Qt.RightButton, pos=point)
-            QTest.mousePress(canvas, Qt.LeftButton, pos=point)
-            QTest.mouseRelease(canvas, Qt.RightButton, pos=point)
-            QTest.mouseRelease(canvas, Qt.LeftButton, pos=point)
-            QTest.mousePress(canvas, Qt.MiddleButton, pos=point)
-            QTest.mouseMove(canvas, point + QPoint(25, 0))
-            yield
-            assert canvas.state.camera == before and canvas.state.selected == selected
-            QTest.mouseMove(canvas, point + QPoint(25, 24))
-            yield
-            assert canvas.state.camera == before.zoom(1)
-            QTest.mouseMove(canvas, point + QPoint(25, -24))
-            QTest.mouseRelease(canvas, Qt.MiddleButton, pos=point + QPoint(25, -24))
-            yield
-            assert canvas.state.camera == before.zoom(1).zoom(-2)
-            before_wheel = canvas.state.camera
-            wheel = QWheelEvent(point, canvas.mapToGlobal(point), QPoint(), QPoint(0, 120),
-                                Qt.NoButton, Qt.NoModifier, Qt.ScrollUpdate, False)
-            cursor = desk.timeline.manager.cursor
-            QApplication.sendEvent(canvas, wheel)
-            QApplication.sendEvent(canvas, wheel)
-            yield
-            yield
-            assert desk.timeline.manager.cursor == cursor + 1
-            assert canvas.state.camera == before_wheel.zoom(1).zoom(1)
-            click("undo")
-            yield
-            assert canvas.state.camera == before_wheel
-            click("redo")
-            yield
-            prior_fit = canvas.state.camera
-            assert canvas.state.camera.target != start.target
-            assert canvas.state.camera.orientation != start.orientation
-            click("fit")
-            yield
-            assert canvas.state.camera.target == fit(scene, canvas.state.visibility.hidden).target
-            fitted = canvas.state.camera
-            click("undo")
-            yield
-            assert canvas.state.camera == prior_fit
-            click("redo")
-            yield
-            assert canvas.state.camera == fitted
-            cursor = desk.timeline.manager.cursor
-            click("fit")
-            yield
-            assert desk.timeline.manager.cursor == cursor
-            assert canvas.state.scene is scene
+            yield from navigation_steps(canvas, point)
             exported = str(directory / "view.png")
             with patch.object(QFileDialog, "getSaveFileName", return_value=(exported, "PNG")):
                 click("png")
@@ -503,6 +424,102 @@ def smoke(directory, mode):
             yield
             assert manager.max_undo_steps == 17 and not manager.can_undo()
             yield from viewer_settings_steps(canvas)
+
+        def navigation_steps(canvas, point):
+            scene = canvas.state.scene
+            selected = canvas.state.selected
+            start = canvas.state.camera
+            # Several successive events before a repaint must compose in order.
+            offsets = [QPoint(31, 20), QPoint(14, 63)]
+            expected = start.rotate(31, -20).rotate(-17, -43)
+            for origin in (point, QPoint(5, 5)):
+                QTest.mousePress(canvas, Qt.LeftButton, pos=origin)
+                for offset in offsets:
+                    QTest.mouseMove(canvas, origin + offset)
+                yield
+                np.testing.assert_allclose(canvas.state.camera.basis(), expected.basis(), atol=1e-12)
+                QTest.mouseMove(canvas, origin + offsets[0])
+                QTest.mouseMove(canvas, origin)
+                QTest.mouseRelease(canvas, Qt.LeftButton, pos=origin)
+                yield
+                np.testing.assert_allclose(canvas.state.camera.basis(), start.basis(), atol=1e-12)
+                assert canvas.state.selected == selected
+            side = min(canvas.width(), canvas.height())
+            pivot = fit(scene, canvas.state.visibility.hidden).target
+
+            def anchor(pos):
+                return ((pos.x() - canvas.width()/2) / side, (canvas.height()/2 - pos.y()) / side)
+
+            for first_key, second_key in ((Qt.LeftButton, Qt.RightButton),
+                                          (Qt.RightButton, Qt.LeftButton)):
+                before = canvas.state.camera
+                QTest.mousePress(canvas, first_key, pos=point)
+                join = point + QPoint(20, 8)
+                QTest.mouseMove(canvas, join)
+                QTest.mousePress(canvas, second_key, pos=join)
+                end = join + QPoint(12, 24)
+                QTest.mouseMove(canvas, end)
+                QTest.mouseRelease(canvas, second_key, pos=end)
+                yield
+                pan = first_key == Qt.RightButton
+                expected = before.move(20, 8, side, pan, pivot=pivot).zoom(1, *anchor(join))
+                assert canvas.state.camera == expected
+                resumed = end + QPoint(6, -3)
+                QTest.mouseMove(canvas, resumed)
+                QTest.mouseRelease(canvas, first_key, pos=resumed)
+                yield
+                assert canvas.state.camera == expected.move(6, -3, side, pan, pivot=pivot)
+                assert canvas.state.selected == selected
+
+            before = canvas.state.camera
+            QTest.mousePress(canvas, Qt.RightButton, pos=point)
+            QTest.mousePress(canvas, Qt.LeftButton, pos=point)
+            QTest.mouseRelease(canvas, Qt.RightButton, pos=point)
+            QTest.mouseRelease(canvas, Qt.LeftButton, pos=point)
+            QTest.mousePress(canvas, Qt.MiddleButton, pos=point)
+            QTest.mouseMove(canvas, point + QPoint(25, 0))
+            yield
+            assert canvas.state.camera == before and canvas.state.selected == selected
+            QTest.mouseMove(canvas, point + QPoint(25, 24))
+            yield
+            assert canvas.state.camera == before.zoom(1, *anchor(point))
+            QTest.mouseMove(canvas, point + QPoint(25, -24))
+            QTest.mouseRelease(canvas, Qt.MiddleButton, pos=point + QPoint(25, -24))
+            yield
+            assert canvas.state.camera == before.zoom(1, *anchor(point)).zoom(-2, *anchor(point))
+            before_wheel = canvas.state.camera
+            wheel = QWheelEvent(point, canvas.mapToGlobal(point), QPoint(), QPoint(0, 120),
+                                Qt.NoButton, Qt.NoModifier, Qt.ScrollUpdate, False)
+            cursor = desk.timeline.manager.cursor
+            QApplication.sendEvent(canvas, wheel)
+            QApplication.sendEvent(canvas, wheel)
+            yield
+            yield
+            assert desk.timeline.manager.cursor == cursor + 1
+            assert canvas.state.camera == before_wheel.zoom(1, *anchor(point)).zoom(1, *anchor(point))
+            click("undo")
+            yield
+            assert canvas.state.camera == before_wheel
+            click("redo")
+            yield
+            prior_fit = canvas.state.camera
+            assert canvas.state.camera.target != start.target
+            assert canvas.state.camera.orientation != start.orientation
+            click("fit")
+            yield
+            assert canvas.state.camera.target == fit(scene, canvas.state.visibility.hidden).target
+            fitted = canvas.state.camera
+            click("undo")
+            yield
+            assert canvas.state.camera == prior_fit
+            click("redo")
+            yield
+            assert canvas.state.camera == fitted
+            cursor = desk.timeline.manager.cursor
+            click("fit")
+            yield
+            assert desk.timeline.manager.cursor == cursor
+            assert canvas.state.scene is scene
 
         def viewer_settings_steps(canvas):
             from PySide6.QtWidgets import QMenu, QScrollArea

@@ -181,7 +181,7 @@ def install(server, desk, ui, *, folder, trusted_model):
                 camera = fit_camera(state.scene, state.visibility.hidden, camera)
             if target is not None:
                 camera = replace(camera, target=tuple(target))
-            camera = camera.rotate(orbit_x, orbit_y).zoom(zoom_steps)
+            camera = camera.rotate(orbit_x, orbit_y, view.orbit_pivot()).zoom(zoom_steps)
             view.command("camera", camera)
             return asdict(camera)
         return await ui(change)

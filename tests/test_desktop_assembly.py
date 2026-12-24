@@ -620,3 +620,44 @@ def test_unlinked_display_defaults_and_model_override(tmp_path):
         finally:
             desk.finish()
             asyncio.run(desk.shutdown())
+
+
+@pytest.mark.parametrize("perspective", [False, True])
+def test_cursor_zoom_and_orbit_after_pan(workspace, perspective):
+    view = workspace.files[SAMPLE].loaded["main"][0]
+    if view.projection().display.perspective != perspective:
+        view.command("display", "perspective")
+    view.command("move", (85, -31, 430, True))
+    workspace.delivery.drain()
+    state = view.projection()
+    pivot = fit(state.scene, state.visibility.hidden).target
+    before = state.camera
+    assert before.target != pivot
+    u, v = .33, -.19
+
+    def project(camera, point):
+        x, y, z = camera.basis() @ np.subtract(point, camera.target)
+        return np.array([x, y]) / (camera.span - (.8*z if perspective else 0))
+
+    view.command("wheel", (2, u, v))
+    workspace.timeline.flush()
+    workspace.delivery.drain()
+    zoomed = view.projection().camera
+    assert zoomed.span == before.span * .82**2
+    for z in (-.2*before.span, .25*before.span):
+        depth = before.span - (.8*z if perspective else 0)
+        point = before.target + np.array([u*depth, v*depth, z]) @ before.basis()
+        np.testing.assert_allclose(project(zoomed, point), (u, v), atol=1e-12)
+    view.command("begin-drag")
+    for delta in [(30, 21), (-75, 50), (8, -12)]:
+        view.command("move", (*delta, 430, False))
+        np.testing.assert_allclose(project(view.projection().camera, pivot),
+                                   project(zoomed, pivot), atol=1e-12)
+    view.command("end-drag")
+    workspace.delivery.drain()
+    rotated = view.projection().camera
+    assert rotated.orientation != zoomed.orientation
+    for command, expected in (("undo", zoomed), ("undo", before), ("redo", zoomed), ("redo", rotated)):
+        view.command(command)
+        workspace.delivery.drain()
+        assert view.projection().camera == expected

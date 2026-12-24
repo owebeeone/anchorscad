@@ -35,6 +35,8 @@ def viewport(state, position, command, open_tool, set_option, background, availa
     caption = f"{state.scene.name}   /   {count} visible" if title else ""
     # Older Qt providers can still show feedback in the title badge.
     overlay = {"toast": feedback} if hasattr(ImageView, "toast") else {}
+    if hasattr(ImageView, "cursor_zoom"):
+        overlay["cursor_zoom"] = True
     return ImageView(
         name="assembly", state=state, renderer=partial(Renderer, state.scene), command=viewport_command,
         actions=actions, position=position, on_position=set_option, theme=theme,
