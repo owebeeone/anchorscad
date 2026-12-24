@@ -4,9 +4,33 @@ import base64
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 
 import pytest
+
+
+def test_desktop_without_mcp_sdk(tmp_path):
+    pytest.importorskip("gryth_pyrolyze")
+    pytest.importorskip("pyrolyze_qt6")
+    script = """
+import sys
+from pathlib import Path
+sys.modules["mcp"] = None
+from anchorscad_desktop.desktop import desktop
+with desktop(Path(sys.argv[1]), directory=Path(sys.argv[2])) as (desk, root):
+    assert desk.mcp.instance_name == "Spindle"
+    assert desk.mcp.config.directory == Path.home() / ".anchorscad" / "viewers"
+    assert not desk.mcp.enabled and desk.mcp.worker is None
+    assert "anchorscad_desktop.mcp_tools" not in sys.modules
+    assert not desk.mcp.start()
+    assert not desk.mcp.enabled and desk.mcp.worker is None
+    assert "mcp extra" in desk.mcp.status.get()[2]
+"""
+    sample = Path(__file__).parents[1] / "dev-docs/viewer-samples/Spindle.3mf"
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", HOME=str(tmp_path), USERPROFILE=str(tmp_path))
+    subprocess.run([sys.executable, "-c", script, str(sample), str(tmp_path)], env=env,
+                   check=True, timeout=30)
 
 
 def test_mcp_desktop(tmp_path):
@@ -24,7 +48,17 @@ def test_mcp_desktop(tmp_path):
 
     async def exercise():
         async with stdio_client(params) as streams, ClientSession(*streams) as client:
-            await client.initialize()
+            handshake = await client.initialize()
+            assert handshake.serverInfo.name == "AnchorSCAD"
+            tools = [tool.name for tool in (await client.list_tools()).tools]
+            assert len(tools) == len(set(tools))
+            assert set(tools) >= {
+                "list_themes", "get_theme", "set_theme", "grip_graph",
+                "list_models", "open_mesh", "show_model", "new_view", "detach_view",
+                "dock_view", "arrange_views", "inspect_view", "set_parts", "set_camera",
+                "set_display", "history", "capture_view",
+            }
+            assert "open_trusted_model" not in tools
 
             async def call(name, **args):
                 result = await client.call_tool(name, args)
@@ -78,10 +112,10 @@ def test_async_http_discovery(tmp_path):
     import secrets
     from mcp import ClientSession
     from mcp.client.streamable_http import streamable_http_client
-    from anchorscad_desktop.viewer_registry import discover
+    from gryth_pyrolyze.mcp_registry import discover
 
     sample = Path(__file__).parents[1] / "dev-docs/viewer-samples/Spindle.3mf"
-    folder = tmp_path / ".anchorscad/viewers"
+    folder = tmp_path / "custom discovery"
     token = secrets.token_urlsafe(32)
     trusted = tmp_path / "Coupling.py"
     trusted.write_bytes(sample.with_name("Coupling.py").read_bytes())
@@ -89,17 +123,36 @@ def test_async_http_discovery(tmp_path):
                USERPROFILE=str(tmp_path), HOME=str(tmp_path))
     cli = (sys.executable, "-m", "anchorscad_desktop.mcp_server")
 
+    async def scan(name):
+        scanner = await asyncio.create_subprocess_exec(
+            *cli, "--list-viewers", "--json", "--discovery-dir", str(folder), "--instance-name", name,
+            env=env, stdout=asyncio.subprocess.PIPE)
+        data, _ = await scanner.communicate()
+        assert scanner.returncode == 0
+        return json.loads(data)
+
     async def exercise():
-        proc = await asyncio.create_subprocess_exec(*cli, "--http", "--trust-model", str(trusted), "--key", "gear", str(sample), env=env)
+        proc = await asyncio.create_subprocess_exec(
+            *cli, "--http", "--trust-model", str(trusted), "--discovery-dir", str(folder),
+            "--instance-name", "Gear assembly", str(sample), env=env)
         try:
             for _ in range(200):
                 if proc.returncode is not None or list(folder.glob("*.json")):
                     break
                 await asyncio.sleep(.1)
             entries = list(discover(folder))
-            assert len(entries) == 1 and entries[0]["key"] == "gear"
-            assert token not in json.dumps(entries)
-            endpoint = entries[0]["endpoint"]
+            entry, = entries
+            assert entry["pid"] == proc.pid
+            assert entry["instance_name"] == "Gear assembly"
+            assert entry["metadata"] == {"initial_model": sample.name}
+            assert await scan("gear") == []
+            assert await scan("Gear assembly") == entries
+            assert not (tmp_path / ".anchorscad/viewers").exists()
+            assert not any("token" in field or "secret" in field for field in entry)
+            if token in json.dumps(entries):
+                pytest.fail("Viewer listing contains a credential")
+            endpoint = entry["endpoint"]
+            assert endpoint.startswith("http://127.0.0.1:")
             async with httpx.AsyncClient(trust_env=False) as client:
                 assert (await client.get(endpoint)).status_code == 401
                 client.headers.update({"Authorization": "Bearer " + token})
@@ -126,51 +179,29 @@ def test_async_http_discovery(tmp_path):
                 proc.kill()
             await proc.wait()
 
-        async def scan():
-            scanner = await asyncio.create_subprocess_exec(*cli, "--list-viewers", "--json",
-                env=env, stdout=asyncio.subprocess.PIPE)
-            data, _ = await scanner.communicate()
-            assert scanner.returncode == 0 and json.loads(data) == []
-
         assert list(folder.glob("*.json"))
-        await asyncio.gather(scan(), scan())
-        assert not list(folder.glob("*.json")) and not list(folder.glob("*.lock"))
+        assert await asyncio.gather(scan("Gear assembly"), scan("Gear assembly")) == [[], []]
+        assert not list(folder.iterdir())
 
     asyncio.run(asyncio.wait_for(exercise(), timeout=45))
 
-
-def test_registry_scans_and_cleanup(tmp_path):
-    pytest.importorskip("mcp")
-    from anchorscad_desktop.viewer_registry import register, discover, _locked
-    with register(tmp_path, "http://127.0.0.1:3001/mcp", "a.stl", "same") as a:
-        with register(tmp_path, "http://127.0.0.1:3002/mcp", "b.stl", "same") as b:
-            assert {e["instance_id"] for e in discover(tmp_path, "same")} == {a["instance_id"], b["instance_id"]}
-            assert not list(discover(tmp_path, "different"))
-        assert list(discover(tmp_path)) == [a]
-    assert not list(tmp_path.iterdir())
-    lock = tmp_path / ("f"*32 + ".lock")
-    lock.touch()
-    with _locked(lock, owner=False) as first, _locked(lock, owner=False) as second:
-        assert first and second
-    unknown = tmp_path / ("c"*32 + ".json")
-    unknown.write_text("{}")
-    assert not list(discover(tmp_path))
-    assert unknown.exists()
 
 def test_live_settings_switch(tmp_path, monkeypatch):
     pytest.importorskip("mcp")
     pytest.importorskip("gryth_pyrolyze")
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.delenv("ANCHORSCAD_MCP_TOKEN", raising=False)
     script = """
 import sys
 from pathlib import Path
 from PySide6.QtWidgets import QCheckBox, QApplication
 from PySide6.QtCore import QTimer
 from anchorscad_desktop.desktop import desktop
-from anchorscad_desktop import viewer_registry as registry
+from gryth_pyrolyze import mcp_registry as registry
 directory = Path(sys.argv[1])
-registry.registry_dir = lambda: directory / 'viewers'
-with desktop(Path(sys.argv[2]), directory=directory) as (desk, root):
+folder = directory / 'custom registry'
+with desktop(Path(sys.argv[2]), directory=directory, discovery_dir=folder,
+             instance_name="Workshop A") as (desk, root):
     def steps():
         yield
         desk.settings()
@@ -188,20 +219,29 @@ with desktop(Path(sys.argv[2]), directory=directory) as (desk, root):
             while desk.mcp.status.get()[1]:
                 yield
             assert toggle().isChecked(), desk.mcp.status.get()
-            entry, = registry.discover(registry.registry_dir())
-            token = registry.local_token(entry['instance_id'])
+            entry, = registry.discover(folder, "Workshop A")
+            assert not list(registry.discover(folder, "Workshop B"))
+            assert entry["metadata"]["initial_model"] == Path(sys.argv[2]).name
+            if cycle:
+                assert previous != entry["instance_id"]
+            previous = entry["instance_id"]
+            token = registry.local_token(folder, entry['instance_id'])
             assert token and not desk.host.caption_glow
             if cycle == 0:
                 import asyncio, httpx, threading
                 from mcp import ClientSession
                 from mcp.client.streamable_http import streamable_http_client
                 release = threading.Event()
+                connected = threading.Event()
                 async def connect():
                     headers = {"Authorization": "Bearer " + token}
                     async with httpx.AsyncClient(headers=headers, trust_env=False) as client:
                         async with streamable_http_client(entry["endpoint"], http_client=client) as (r,w,_):
                             async with ClientSession(r,w) as session:
                                 await session.initialize()
+                                models = await session.call_tool("list_models")
+                                assert models.structuredContent["result"][0]["file"] == Path(sys.argv[2]).name
+                                connected.set()
                                 await asyncio.to_thread(release.wait, 6)
                 thread = threading.Thread(target=asyncio.run, args=(connect(),))
                 thread.start()
@@ -221,14 +261,14 @@ with desktop(Path(sys.argv[2]), directory=directory) as (desk, root):
                 while thread.is_alive() or desk.host.caption_glow:
                     yield
                 yield
-                assert not lights()
+                assert connected.is_set() and not lights()
                 assert not desk.float_view(view, False)
                 yield
             toggle().click()
             yield
             while desk.mcp.status.get()[1]:
                 yield
-            assert not list(registry.registry_dir().iterdir())
+            assert not list(folder.iterdir())
             assert len(desk.files)==1 and not desk.errors
     results=[]
     actions=steps()
@@ -247,6 +287,5 @@ with desktop(Path(sys.argv[2]), directory=directory) as (desk, root):
     if not isinstance(results[0],StopIteration):
         raise results[0]
 """
-    import subprocess
     sample = Path(__file__).parents[1] / "dev-docs/viewer-samples/Spindle.3mf"
     subprocess.run([sys.executable, "-c", script, str(tmp_path), str(sample)], check=True, timeout=30)

@@ -6,11 +6,19 @@ import sys
 
 
 def test_assembly_viewport(tmp_path):
+    run_viewport(tmp_path, "exercise", "restore")
+
+
+def test_viewer_settings_panel(tmp_path):
+    run_viewport(tmp_path, "display")
+
+
+def run_viewport(tmp_path, *modes):
     import pytest
 
     for module in ("glial", "gryth_pyrolyze", "pyrolyze_qt6", "moderngl", "yidl_undoable"):
         pytest.importorskip(module)
-    for mode in ("exercise", "restore"):
+    for mode in modes:
         subprocess.run([sys.executable, __file__, str(tmp_path), mode],
                        env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
                        check=True, timeout=60)
@@ -60,6 +68,9 @@ def smoke(directory, mode):
                 assert canvas.show_title
                 click("tools")
             yield
+            if mode == "display":
+                yield from viewer_settings_steps(canvas)
+                return
             scene = canvas.state.scene
             assert len(scene.parts) == 11 and len(set(p.material for p in scene.parts)) == 6
             assert canvas.image and canvas.renderer and not canvas.image.isNull()
@@ -491,10 +502,41 @@ def smoke(directory, mode):
             apply.click()
             yield
             assert manager.max_undo_steps == 17 and not manager.can_undo()
+            yield from viewer_settings_steps(canvas)
+
+        def viewer_settings_steps(canvas):
+            from PySide6.QtWidgets import QMenu, QScrollArea
+            from pyrolyze_qt6.extensions.controls import DesktopButton, panel_colors, text_size
+
             click("viewer-settings")
             yield
-            from PySide6.QtWidgets import QMenu
-            sharing = widget(QPushButton, "assembly.display-sharing")
+            sharing = widget(DesktopButton, "assembly.display-sharing")
+            assert sharing.accessibleName() == "Viewer settings sharing"
+            assert len(sharing.actions()) == 3
+            assert widget(DesktopButton, "assembly.smaller").accessibleName() == "Decrease label size"
+            assert widget(DesktopButton, "assembly.larger").accessibleName() == "Increase label size"
+            for name in ("ticks", "labels", "smaller", "larger", "dashed"):
+                assert not widget(DesktopButton, "assembly." + name).isEnabled()
+            if mode == "display":
+                scroll = next(w for w in QApplication.allWidgets()
+                              if isinstance(w, QScrollArea) and w.isAncestorOf(sharing))
+                for theme, scale, zoom in (("dark", 10.5, 1.), ("gyldan", 13., 1.),
+                                           ("light", 10.5, 1.1), ("solar", 13., 1.), ("dark", 10.5, 1.)):
+                    desk.update_appearance(theme=theme, font_scale=scale, zoom=zoom, animations="off")
+                    yield
+                    yield
+                    appearance = desk.appearance.get()
+                    image = scroll.viewport().grab().toImage()
+                    assert image.pixelColor(0, 0).name() == panel_colors(appearance)[0].lower()
+                    assert sharing is widget(DesktopButton, "assembly.display-sharing")
+                    assert sharing.font().pixelSize() == text_size(appearance)
+                    assert len(sharing.actions()) == 3
+                    assert "all viewers" in sharing.toolTip()
+                for expected in (True, False):
+                    click("cull")
+                    yield
+                    assert canvas.state.display.cull == expected
+                    assert ("both sides" in widget(DesktopButton, "assembly.cull").toolTip()) == expected
             sharing.click()
             yield
             popup = widget(QMenu)
@@ -553,6 +595,18 @@ def smoke(directory, mode):
             canvas.command("undo")
             yield
             assert canvas.state.display.label_size == 10
+            if mode == "display":
+                from dataclasses import replace
+
+                click("dashed")
+                yield
+                assert not canvas.state.display.dashed
+                assert "Use dashed" in widget(DesktopButton, "assembly.dashed").toolTip()
+                for size in (6, 32):
+                    canvas.command("set-display", replace(canvas.state.display, label_size=size))
+                    yield
+                    assert widget(DesktopButton, "assembly.smaller").isEnabled() == (size > 6)
+                    assert widget(DesktopButton, "assembly.larger").isEnabled() == (size < 32)
             canvas.grab()
             click("models")
             yield

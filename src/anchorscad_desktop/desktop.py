@@ -2,20 +2,24 @@
 
 import asyncio
 from contextlib import contextmanager
+from pathlib import Path
+
+from .mcp_config import discovery_arguments, register_tools, viewer_config
 
 
 @contextmanager
-def desktop(filename, selected=None, directory=None, *, python=None, trust_python=False):
+def desktop(filename, selected=None, directory=None, *, python=None, trust_python=False,
+            discovery_dir=None, instance_name=None, mcp_token="", mcp_trusted=None):
     import pyrolyze  # Install the component import hook before loading the plugins.
     from .discovery import Document
     from .workspace import ViewerDesk
     from functools import partial
     from pyrolyze_qt6.extensions.interactions import desktop_events
 
-    desk = ViewerDesk(directory)
+    path = Path(filename.path if isinstance(filename, Document) else filename).resolve()
+    desk = ViewerDesk(directory, mcp=viewer_config(path, discovery_dir, instance_name))
     try:
-        path = filename.path if isinstance(filename, Document) else filename
-        desk.mcp.configure(path)
+        register_tools(desk, path, token=mcp_token, trusted=mcp_trusted)
         desk.load(path, selected, python=python, trusted=trust_python)
         root = desk.mount()
         try:
@@ -23,7 +27,6 @@ def desktop(filename, selected=None, directory=None, *, python=None, trust_pytho
                                 on_open=partial(desk.manage, "open"), on_history=desk.timeline.navigate):
                 yield desk, root
         finally:
-            desk.mcp.close()
             desk.host.close()
             root.close()
     finally:
@@ -39,12 +42,13 @@ def main(argv=None):
 
     parser = input_parser(__doc__)
     parser.add_argument("--python", "--venv", help="trusted Python executable or venv directory")
+    discovery_arguments(parser)
     args = parser.parse_args(argv)
     token = os.environ.pop("ANCHORSCAD_MCP_TOKEN", "")
     try:
         with desktop(args.filename, args.model, args.state_dir, python=args.python,
-                     trust_python=args.trust_python) as (desk, root):
-            desk.mcp.token = token
+                     trust_python=args.trust_python, mcp_token=token,
+                     discovery_dir=args.discovery_dir, instance_name=args.instance_name) as (desk, root):
             desk.host.module.run(root, desk.host, None)
     except ModuleNotFoundError as exc:
         parser.error(f"Missing desktop dependency {exc.name}. See DesktopViewer-Discovery.md.")

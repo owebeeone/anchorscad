@@ -103,4 +103,4 @@ def plugin(keys, *, desk, preferences):
                       "3D viewport background", {key: theme.canvas for key, theme in THEMES.items()}
                   )},
                   root_taps=lambda _: (desk.view_tap, desk.catalog, desk.reload_status, desk.reload_report, desk.timeline.availability,
-                                       desk.timeline.display_sharing, desk.mcp.status, preferences.title))
+                                       desk.timeline.display_sharing, preferences.title))

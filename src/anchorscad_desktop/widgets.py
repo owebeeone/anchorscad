@@ -83,3 +83,56 @@ def parts(state, grouping, command, open_tool, change_group):
         item_actions=(Action("Isolate", partial(command, "isolate")),),
         actions=(Action("Restore All", partial(command, "restore")),),
     )
+
+
+def display_rows(display, command, groups, menu, palette):
+    """Describe Viewer Settings using the same page controls as Models and Settings."""
+    from gryth_pyrolyze.shell import Item, MenuAction, PanelControl
+
+    def button(key, label, tooltip, *, enabled=True, **options):
+        field = "perspective" if key == "projection" else key
+        return PanelControl(key, "button", label, partial(command, "display", field),
+                            object_name="assembly." + key, tooltip=tooltip, enabled=enabled, **options)
+
+    def toggle(key, label, active, on_tip, off_tip, *, enabled=True):
+        text = label + (" - On" if active else " - Off")
+        return button(key, text, on_tip if active else off_tip, enabled=enabled)
+
+    actions = tuple(
+        MenuAction("assembly.share-" + group, f"Share {label} with all viewers",
+                   group in groups, partial(command, "share-display", group))
+        for group, label in (("mesh", "mesh settings"), ("projection", "projection"), ("axes", "world axes"))
+    )
+    ticks = "tick marks and numeric labels" if display.labels else "tick marks"
+    label_tip = "Hide numeric labels" if display.labels else "Show numeric labels along the axes"
+    if not (display.axes and display.ticks):
+        label_tip = "Enable axes and tick marks to use numeric labels"
+    return [
+        PanelControl("display-sharing", "button", f"Sharing ({len(groups)})  ▾" if groups else "Sharing  ▾",
+                     partial(menu.popup, palette), object_name="assembly.display-sharing",
+                     accessible_name="Viewer settings sharing",
+                     tooltip="Share settings with all viewers in this workspace",
+                     on_mount=menu.attach, on_unmount=menu.detach, menu_actions=actions),
+        Item("mesh", "heading", "Mesh"),
+        toggle("wireframe", "Wireframe", display.wireframe,
+               "Show solid surfaces", "Show triangle edges as wireframe"),
+        toggle("cull", "Cull back faces", display.cull,
+               "Show both sides of each triangle", "Hide back-facing triangles"),
+        button("box", "Bounding box - " + ("Off", "Wireframe", "Solid")[display.box],
+               ("Show a wireframe bounding box", "Show a solid bounding box", "Hide the bounding box")[display.box]),
+        Item("camera", "heading", "Camera"),
+        button("projection", "Perspective" if display.perspective else "Orthographic",
+               "Switch to orthographic projection" if display.perspective else "Switch to perspective projection"),
+        Item("world-axes", "heading", "World axes"),
+        toggle("axes", "Axes", display.axes, "Hide the world axes and graduations", "Show the X, Y and Z axes"),
+        toggle("ticks", "Tick marks", display.ticks, "Hide " + ticks, "Show " + ticks, enabled=display.axes),
+        button("labels", "Numeric labels - " + ("On" if display.labels_visible else "Off"),
+               label_tip, enabled=display.axes and display.ticks),
+        button("smaller", "-", "Decrease axis label size by one pixel", row="label-size",
+               accessible_name="Decrease label size", enabled=display.labels_visible and display.label_size > 6),
+        Item("label-size", "label", f"Labels {display.label_size} px", row="label-size", weight=4),
+        button("larger", "+", "Increase axis label size by one pixel", row="label-size",
+               accessible_name="Increase label size", enabled=display.labels_visible and display.label_size < 32),
+        toggle("dashed", "Dashed negative axes", display.dashed, "Use solid lines for negative axes",
+               "Use dashed lines for negative axes", enabled=display.axes),
+    ]

@@ -22,7 +22,6 @@ from .discovery import Document, discover
 from .scene import Scene, load_scene, load_stl, split_build
 from .selection import model_keys, select_model
 from .view_state import AssemblyView, publish
-from .mcp_control import ViewerMCP
 from .history import Timeline, DocumentState
 from .grips import CATALOG, REGISTRY, RELOAD_REPORT, RELOAD_STATUS, ViewTap
 from .worker import PythonFailure, PythonWorker, interpreter
@@ -82,8 +81,8 @@ def address(path):
 
 
 class ViewerDesk(Desktop):
-    def __init__(self, directory):
-        super().__init__(backend="qt6", grok=Grok(REGISTRY),
+    def __init__(self, directory, *, mcp=None):
+        super().__init__(backend="qt6", grok=Grok(REGISTRY), mcp=mcp,
                          navigation=Navigation("AnchorSCAD", menu_only=True, overlay=True),
                          layout="main", lazy_panes={
                              "compare": lambda layout: PaneGroup((layout, "compare"), weights=(1, 1)),
@@ -97,7 +96,6 @@ class ViewerDesk(Desktop):
         self.reload_status = atom(RELOAD_STATUS, initial={})
         self.reload_report = atom(RELOAD_REPORT, initial='')
         self.preferences = _assembly.BackgroundPreferences(self, Store(self.directory))
-        self.mcp = ViewerMCP(self)
         self.timeline = Timeline(self)
         self.add(partial(_explorer.plugin, desk=self, preferences=self.preferences))
         self.add(partial(_settings.plugin, timeline=self.timeline, preferences=self.preferences))
@@ -478,7 +476,6 @@ class ViewerDesk(Desktop):
             change = True
 
     def finish(self):
-        self.mcp.close()
         if self.timeline:
             self.timeline.close()
         for source in self.files.values():

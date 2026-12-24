@@ -13,7 +13,7 @@ from pyrolyze_qt6.extensions.interactions import confirm, warning
 from .grips import (
     use_grip,
     APPLY_LIMIT, COLOR_DRAFTS, EDIT_COLORS, EDIT_LIMIT, LIMIT, SETTINGS_PANEL, TITLE,
-    MCP_STATUS, TOGGLE_MCP, TOGGLE_TITLE,
+    TOGGLE_TITLE,
 )
 from ._explorer import CatalogPanel
 
@@ -75,20 +75,14 @@ def settings():
     notice = use_grip(tab.desk.notice_key)
     title = use_grip(TITLE)
     toggle = use_grip(TOGGLE_TITLE)
-    mcp = use_grip(MCP_STATUS)
-    toggle_mcp = use_grip(TOGGLE_MCP)
+    mcp_status = use_grip(keys.MCP_STATUS)
     if panel is None:
         return
     items = history_rows(state, edit, apply, not read_only)
     items.append(Item("viewport", "heading", "Viewport"))
     items.append(Item("model-title", "check", "Show model title in 3D views", toggle, title, not read_only))
-    items.append(Item("mcp", "heading", "Model Context Protocol"))
-    items.append(Item("mcp-enabled", "check", "Enable MCP for this viewer", toggle_mcp, mcp[0],
-                      not read_only and not mcp[1]))
-    items.append(Item("mcp-status", "hint", mcp[2]))
-    items.append(Item("mcp-scope", "hint", "Connected clients can inspect models, capture images, change views, use undo and open meshes from the initial model folder."))
     standard = settings_form(tab, appearance, change, reset, read_only, reduced, status,
-                             registry, drafts, colors)
+                             registry, drafts, colors, mcp_status=mcp_status)
     owner = panel.present(tab, items + standard)
     view: ComponentRef[[object]] = tab.desk.host.module.panel
     view(owner)
@@ -130,8 +124,7 @@ def plugin(keys, *, timeline, preferences):
             title = preferences.title
             title.set(not title.get())
 
-        return (atom(TOGGLE_MCP, initial=seed.guard(timeline.desk.mcp.toggle)),
-                atom(TOGGLE_TITLE, initial=seed.guard(toggle_title)),
+        return (atom(TOGGLE_TITLE, initial=seed.guard(toggle_title)),
                 atom(SETTINGS_PANEL, initial=CatalogPanel()),
                 limit, drafts,
                 atom(EDIT_LIMIT, initial=seed.guard(edit)),
