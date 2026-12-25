@@ -1,6 +1,9 @@
 """Portable assembly and logical view tests using real reader, Glial and YIDL."""
 import asyncio
 from copy import deepcopy
+import os
+import subprocess
+import sys
 from dataclasses import replace
 from pathlib import Path
 from zipfile import ZipFile
@@ -504,6 +507,54 @@ def test_pick_removes_only_the_clicked_part(tmp_path, desk):
     view.close()
 
 
+@pytest.mark.parametrize("size, vertical", (((900, 500), False), ((400, 700), True)))
+def test_new_view_splits_its_viewer_and_not_the_active_panel(workspace, size, vertical):
+    from types import SimpleNamespace
+    from gryth_pyrolyze import ToolLink
+    from pyrolyze.magic_tabs import PaneGroup
+
+    d = workspace
+    bench = d.workbench
+    a = d.files[SAMPLE].loaded["main"][0]
+
+    def region(tab):
+        return next(r.id for r in bench.presentation.regions if any(t.id == tab for t in r.tabs))
+
+    def group(layout, name):
+        if isinstance(layout, PaneGroup):
+            if name in layout.children:
+                return layout
+            return next(filter(None, (group(c, name) for c in layout.children)), None)
+
+    def sized(view, width, height):
+        view.surface.widget = SimpleNamespace(width=lambda: width, height=lambda: height)
+
+    settings = d.open(ToolLink("anchorscad.explorer")).tab_id
+    d.delivery.drain()
+    assert bench.presentation.active == settings
+    panel, viewer = region(settings), region(d.viewer_tab(a))
+    assert panel != viewer
+    sized(a, *size)
+    a.new_view()
+    d.delivery.drain()
+    first = next(iter(a.children.values()))[0]
+    pane = region(first.tab_id)
+    split = group(bench.presentation.docking_layout, pane)
+    assert region(settings) == panel and region(d.viewer_tab(a)) == viewer
+    assert split is group(bench.presentation.docking_layout, viewer) and split.vertical == vertical
+
+    # A view of a view splits the one it was opened from, in that viewer's own shape.
+    sized(first, *size[::-1])
+    bench.select(settings)
+    first.new_view()
+    d.delivery.drain()
+    second = next(v for v, _ in a.children.values() if v is not first)
+    split = group(bench.presentation.docking_layout, region(second.tab_id))
+    assert split is group(bench.presentation.docking_layout, pane) and split.vertical != vertical
+    for view in (a, first):
+        view.surface.widget = None
+
+
 def test_workspace_display_groups(workspace, tmp_path):
     d = workspace
     a = d.files[SAMPLE].loaded["main"][0]
@@ -578,6 +629,39 @@ def test_shared_settings_restore_on_different_file(tmp_path):
         finally:
             desk.finish()
             asyncio.run(desk.shutdown())
+
+
+def test_window_reopens_where_it_was_closed(tmp_path):
+    script = """
+import sys
+from pathlib import Path
+from anchorscad_desktop.desktop import desktop
+source, state, phase = sys.argv[1:]
+with desktop(source, directory=Path(state)) as (desk, root):
+    root.host.show()
+    def settle():
+        for _ in range(5):
+            root.host.app.processEvents()
+            desk.host.tick()
+    settle()
+    window = root.windows[0]
+    if phase == "save":
+        window.resize(690, 510)
+        window.move(41, 57)
+        settle()
+    print([window.x(), window.y(), window.width(), window.height()])
+"""
+    (tmp_path / "models").mkdir()
+    for name in ("one.stl", "two.stl"):
+        (tmp_path / "models" / name).write_text(
+            "solid a\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 9 0 0\nvertex 0 9 0\n"
+            "endloop\nendfacet\nendsolid a\n")
+    for name, phase in (("one.stl", "save"), ("two.stl", "restore")):
+        result = subprocess.run(
+            [sys.executable, "-c", script, str(tmp_path / "models" / name), str(tmp_path / "state"), phase],
+            env=dict(os.environ, QT_QPA_PLATFORM="offscreen"), capture_output=True, text=True, timeout=40)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == "[41, 57, 690, 510]"
 
 
 def test_unlinked_display_defaults_and_model_override(tmp_path):

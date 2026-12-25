@@ -93,7 +93,9 @@ class PythonFailure(ValueError):
 
 
 class PythonWorker:
-    def __init__(self, path, python=None, *, trust_python=False):
+    """With ``wait=False`` the file loads while the caller works. Call ``connect`` for its models."""
+
+    def __init__(self, path, python=None, *, trust_python=False, wait=True):
         if not trust_python:
             raise PermissionError("Python executes code with your privileges. Use --trust-python only for trusted files.")
         self.python = interpreter(python)
@@ -106,25 +108,40 @@ class PythonWorker:
                 [str(self.python), "-I", "-u", "-c", command, str(Path(__file__).resolve().parents[1])],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log, cwd=path.parent,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            info = self.request(path=str(path))
-            self.doc = Document(path, info["kind"], tuple(
-                Model(name, None, tuple(examples)) for name, examples in info["models"]))
+            self.path = path
+            self.send(path=str(path))
+            if wait:
+                self.connect()
         except BaseException:
             self.close()
             raise
 
+    def connect(self):
+        """Finish loading the file and return its document."""
+        info = self.receive()
+        self.doc = Document(self.path, info["kind"], tuple(
+            Model(name, None, tuple(examples)) for name, examples in info["models"]))
+        return self.doc
+
     def request(self, **message):
+        self.send(**message)
+        return self.receive()
+
+    def send(self, **message):
+        try:
+            self.process.stdin.write(json.dumps(message).encode() + b"\n")
+            self.process.stdin.flush()
+        except OSError:
+            pass  # The process has stopped. Reading its reply reports why.
+
+    def receive(self):
         proc = self.process
         with ThreadPoolExecutor(max_workers=1) as pool:
             try:
-                proc.stdin.write(json.dumps(message).encode() + b"\n")
-                proc.stdin.flush()
                 reply = pool.submit(proc.stdout.readline).result(timeout=120)
             except TimeoutError:
                 proc.kill()
                 raise ValueError(f"{self.python} timed out. Unload the file and try again.") from None
-            except BrokenPipeError:
-                reply = b""
         if not reply:
             detail = self.output()
             raise PythonFailure(f"{self.python} stopped. Check the interpreter and its dependencies. {detail[-1500:]}",

@@ -3,27 +3,48 @@
 import asyncio
 from contextlib import contextmanager
 from pathlib import Path
+import sys
 
 from .mcp_config import discovery_arguments, register_tools, viewer_config
+
+
+def start_python(path, python, directory, trusted):
+    """Start the model's own Python now, before the slow desktop imports."""
+    from glial import Store
+    from .selection import remembered, state_directory
+    from .worker import PythonWorker
+
+    saved = remembered(Store(state_directory(directory)), path)
+    return PythonWorker(path, python or saved.get("python"), trust_python=trusted, wait=False)
 
 
 @contextmanager
 def desktop(filename, selected=None, directory=None, *, python=None, trust_python=False,
             discovery_dir=None, instance_name=None, mcp_token="", mcp_trusted=None):
-    import pyrolyze  # Install the component import hook before loading the plugins.
-    from .app_icon import app_icon
     from .discovery import Document
-    from .workspace import ViewerDesk
-    from functools import partial
-    from pyrolyze_qt6.extensions.interactions import desktop_events
 
     path = Path(filename.path if isinstance(filename, Document) else filename).resolve()
-    desk = ViewerDesk(directory, mcp=viewer_config(path, discovery_dir, instance_name))
+    # Importing the model's libraries takes as long as importing the desktop, so do both at once.
+    worker = start_python(path, python, directory, trust_python) if path.suffix.lower() == ".py" else None
     try:
+        import pyrolyze  # Install the component import hook before loading the plugins.
+        from .workspace import ViewerDesk
+        from functools import partial
+        from pyrolyze_qt6.extensions.interactions import desktop_events
+
+        desk = ViewerDesk(directory, mcp=viewer_config(path, discovery_dir, instance_name))
+    except BaseException:
+        if worker:
+            worker.process.kill()
+            worker.close()
+        raise
+    try:
+        if worker:
+            desk.begin(path, selected, python=python, worker=worker)
         register_tools(desk, path, token=mcp_token, trusted=mcp_trusted)
-        desk.load(path, selected, python=python, trusted=trust_python)
+        if not worker:
+            desk.load(path, selected)
         root = desk.mount()
-        root.host.app.setWindowIcon(app_icon())
         try:
             with desktop_events(desk, root, suffixes=(".stl", ".3mf", ".py"),
                                 on_open=partial(desk.manage, "open"), on_history=desk.timeline.navigate):
@@ -38,10 +59,20 @@ def desktop(filename, selected=None, directory=None, *, python=None, trust_pytho
             asyncio.run(desk.shutdown())
 
 
+def identify_app():
+    """Give Windows a taskbar identity. Otherwise it groups the viewer with Python.
+
+    This belongs to the process, so it must run before the first window opens.
+    """
+    if sys.platform == "win32":
+        from ctypes import windll
+
+        windll.shell32.SetCurrentProcessExplicitAppUserModelID("owebeeone.AnchorSCAD.Viewer")
+
+
 def main(argv=None):
     import os
     from .__main__ import input_parser
-    from .app_icon import identify_app
 
     parser = input_parser(__doc__)
     parser.add_argument("--python", "--venv", help="trusted Python executable or venv directory")

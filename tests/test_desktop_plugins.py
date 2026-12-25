@@ -132,10 +132,22 @@ PYTHONOPENSCAD_MODELS = [box, ball]
                 assert b.state.camera.span < 7 and marker.read_text() == "MBAMA"
                 assert not any(c.state.scene.file == spindle for c in widgets(Canvas))
                 return
+            click(a, "viewer-settings")
+            yield
+            settings = desk.workbench.presentation.active
+            before = a.size()
             click(a, "new-view")
             yield
             assert len(widgets(Canvas)) == 2, (desk.errors, list(desk.sessions))
             second = next(c for c in widgets(Canvas) if c is not a)
+            regions = {t.id: r.id for r in desk.workbench.presentation.regions for t in r.tabs}
+            assert regions[settings] != regions[desk.workbench.presentation.active]
+            halves = (a.width() < before.width(), a.height() < before.height())
+            assert halves == (before.width() >= before.height(), before.width() < before.height()), (before, a.size())
+            active = desk.workbench.presentation.active
+            desk.close(settings)
+            desk.workbench.select(active)
+            yield
             assert second.state.scene is a.state.scene and second.state.camera == initial.camera
             second_id = desk.workbench.presentation.active
             second.command("zoom", 1.5)

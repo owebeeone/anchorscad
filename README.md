@@ -137,7 +137,7 @@ Drag the **Parts** tab out of the main window. Selecting a row in the floating w
 
 ### Inspect the same model from two angles
 
-Choose **Tools → New view** to copy the current view without rebuilding the model. Each view has a matching numbered **Parts** panel. The views start independent. Use **Sharing ▾** in Parts to link them.
+Choose **Tools → New view** to copy the current view without rebuilding the model. The new view splits the viewer you opened it from, side by side or one above the other, whichever keeps both closest to square. Each view has a matching numbered **Parts** panel. The views start independent. Use **Sharing ▾** in Parts to link them.
 
 | Switch | What stays in sync |
 | --- | --- |

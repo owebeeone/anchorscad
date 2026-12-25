@@ -79,6 +79,7 @@ HISTORY: Grip[tuple[bool, bool]] = define_grip("History", (False, False))
 RELOAD_STATUS: Grip[dict[Path, tuple[bool, str]]] = define_grip("ReloadStatus", value_type=dict)
 RELOAD_REPORT: Grip[str] = define_grip("ReloadReport", "")
 CATALOG: Grip[Catalog] = define_grip("Catalog", ())
+LOADING: Grip[tuple[str, str] | None] = define_grip("Loading", value_type=tuple)
 LIMIT: Grip[Limit | None] = define_grip("Limit", value_type=tuple)
 
 

@@ -23,7 +23,7 @@ BACKGROUND = "anchorscad.assembly.background"
 
 
 class BackgroundPreferences:
-    """Share appearance across files without restoring a different file's desk."""
+    """Share appearance and the window's place across files without restoring a different file's desk."""
 
     def __init__(self, desk, store):
         self.desk = desk
@@ -39,6 +39,9 @@ class BackgroundPreferences:
             pass  # Ignore invalid or obsolete appearance records.
         self.title = atom(TITLE, initial=saved.get("title") is not False)
         self.initial = self.snapshot()
+        self.window_address = Scope("anchorscad.preferences.v1", "desktop", "window", "placement").address()
+        desk.restore_window_state(store.read(self.window_address, JSON, None))
+        self.window_initial = desk.window_state()
 
     def snapshot(self):
         appearance = self.desk.appearance.get()
@@ -48,6 +51,9 @@ class BackgroundPreferences:
         current = self.snapshot()
         if current != self.initial:
             self.store.write(self.address, JSON, current)
+        window = self.desk.window_state()
+        if window != self.window_initial:
+            self.store.write(self.window_address, JSON, window)
 
 
 @pyrolyze
@@ -154,6 +160,9 @@ def plugin(keys, *, desk, view, prefix, label):
             if factory is viewport and view.parent is not None:
                 view.tab_id = seed.id
                 seed.cleanup(view.release_view)
+            surface = SurfaceBinding()
+            if factory is viewport:
+                view.surface = surface
             grouping = view.tools if factory is viewport else atom(GROUP, initial=0)
             local = () if factory is viewport else (
                 grouping, atom(SHARING_MENU, initial=CheckMenu(desk.host.module)))
@@ -162,7 +171,7 @@ def plugin(keys, *, desk, view, prefix, label):
                     atom(VIEW, initial=view.channel),
                     atom(NAVIGATE, initial=seed.guard(navigate)),
                     atom(SET_OPTION, initial=seed.guard(grouping.set)),
-                    atom(MOUNT, initial=SurfaceBinding()),
+                    atom(MOUNT, initial=surface),
                     atom(COMMAND, initial=seed.guard(view.command)))
         return Tool(title, views={"qt6": display_tab if factory is display_tab else assembly_tab}, role=role, tab_taps=seeds)
 

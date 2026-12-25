@@ -225,6 +225,8 @@ class AssemblyView:
         self.desk = desk
         self.parent = parent
         self.tab_id = None
+        self.surface = None
+        self.origins = {}  # New view id: the view it was opened from.
         self.children = {}
         saved = self.store.read(self.address, JSON, None)
         tools = saved.get("tools") if isinstance(saved, dict) else None
@@ -295,6 +297,7 @@ class AssemblyView:
             number = max((v.number for v in root.record.views), default=1) + 1
             child = ExtraViewState(transaction_manager=self.history, number=number, camera=camera,
                                    display=self.record.display, hidden=self.record.hidden, selected=self.record.selected)
+            root.origins[child.node_id] = self
             root.record.views = (*root.record.views, child)
 
     def release_view(self):

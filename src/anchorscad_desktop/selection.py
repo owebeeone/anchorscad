@@ -5,6 +5,24 @@ import os
 from pathlib import Path
 
 
+def state_directory(directory=None):
+    return directory or Path.home() / ".anchorscad" / "viewer"
+
+
+def address(path):
+    from glial import Scope
+
+    return Scope("anchorscad.source.v1", os.path.normcase(str(path)), "viewer", "selection").address()
+
+
+def remembered(store, path):
+    """The model and interpreter last used for this file."""
+    from glial import JSON
+
+    value = store.read(address(path), JSON, {})
+    return value if isinstance(value, dict) else {}
+
+
 def model_keys(doc):
     keys = []
     counts = {}

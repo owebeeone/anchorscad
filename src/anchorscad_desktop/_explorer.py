@@ -133,5 +133,5 @@ def plugin(keys, *, desk, preferences):
                   theme_colors={BACKGROUND: ThemeColor(
                       "3D viewport background", {key: theme.canvas for key, theme in THEMES.items()}
                   )},
-                  root_taps=lambda _: (desk.view_tap, desk.catalog, desk.reload_status, desk.reload_report, desk.timeline.availability,
+                  root_taps=lambda _: (desk.view_tap, desk.catalog, desk.loading_status, desk.reload_status, desk.reload_report, desk.timeline.availability,
                                        desk.timeline.display_sharing, preferences.title))

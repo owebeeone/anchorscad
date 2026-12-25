@@ -7,23 +7,24 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import sys
 from time import perf_counter
 from uuid import uuid4
 
-from glial import JSON, Scope, Store
+from glial import JSON, Store
 from grip_core import Grok, create_atom_value_tap as atom
 from gryth import ToolLink
 from gryth_pyrolyze import Desktop, Navigation
 from pyrolyze.magic_tabs import PaneGroup, Rejected
 from pyrolyze_qt6.extensions import interactions as ui
 
-from . import _assembly, _explorer, _settings
+from . import _assembly, _explorer, _loading, _settings
 from .discovery import Document, discover
 from .scene import Scene, load_scene, load_stl, split_build
-from .selection import model_keys, select_model
+from .selection import address, model_keys, remembered, select_model, state_directory
 from .view_state import AssemblyView, publish
 from .history import Timeline, DocumentState
-from .grips import CATALOG, REGISTRY, RELOAD_REPORT, RELOAD_STATUS, ViewTap
+from .grips import CATALOG, REGISTRY, LOADING, RELOAD_REPORT, RELOAD_STATUS, ViewTap
 from .worker import PythonFailure, PythonWorker, interpreter
 
 
@@ -53,48 +54,79 @@ class Source:
             raise ValueError("This restored Python file is offline. Close and reopen it to trust new builds.")
         return self.worker.scene(choice.index, choice.example)
 
+    def pick(self, index, token=None):
+        """Return the choice for a model, keeping ``token`` when it is one of its examples."""
+        if token not in self.choices or self.choices[token].index != index:
+            matches = [k for k, c in self.choices.items() if c.index == index]
+            if not matches:
+                raise ValueError("This shape has no renderable examples")
+            token = next((k for k in matches if self.choices[k].example == "default"), matches[0])
+        return token
+
     def close(self):
         if self.worker:
             self.worker.close()
 
 
+def python_source(worker):
+    doc = worker.doc
+    choices = {}
+    for index, (model, key) in enumerate(zip(doc.models, model_keys(doc))):
+        for example in model.examples or (None,):
+            label = model.name if example is None else f"{model.name} / {example}"
+            if key.rsplit(":", 1)[1] != "1":
+                label += " #" + key.rsplit(":", 1)[1]
+            choices[json.dumps([key, example])] = Choice(label, index, example)
+    return Source(doc, choices, worker)
+
+
+def first_build(worker, *, index, saved):
+    """Build the model that will probably open. Runs on a thread, so it only reads."""
+    worker.connect()
+    source = python_source(worker)
+    token = saved.get("model")
+    if index is None:
+        index = source.choices[token].index if token in source.choices else source.doc.default_index
+    if not 0 <= index < len(source.doc.models):
+        return source, None  # Installing the source reports this.
+    token = source.pick(index, token)
+    return source, (token, source.scene(token))
+
+
 def read_source(path, python=None, *, trusted=False):
     if path.suffix.lower() == ".py":
-        worker = PythonWorker(path, python, trust_python=trusted)
-        doc = worker.doc
-        choices = {}
-        for index, (model, key) in enumerate(zip(doc.models, model_keys(doc))):
-            for example in model.examples or (None,):
-                label = model.name if example is None else f"{model.name} / {example}"
-                if key.rsplit(":", 1)[1] != "1":
-                    label += " #" + key.rsplit(":", 1)[1]
-                choices[json.dumps([key, example])] = Choice(label, index, example)
-        return Source(doc, choices, worker)
+        return python_source(PythonWorker(path, python, trust_python=trusted))
     doc = discover(path)
     scenes = split_build(load_scene(path)) if doc.kind == "3MF" else {"main": load_stl(path)}
     return Source(doc, {k: Choice(path.stem if len(scenes) == 1 else f"{i}. {s.name}", mesh=s)
                         for i, (k, s) in enumerate(scenes.items(), 1)})
 
 
-def address(path):
-    return Scope("anchorscad.source.v1", os.path.normcase(str(path)), "viewer", "selection").address()
+try:
+    from ._anchor_icon import anchor_icon
+except ImportError:  # Older PyRolyze versions have no window icons.
+    anchor_icon = None
 
 
 class ViewerDesk(Desktop):
     def __init__(self, directory, *, mcp=None):
-        super().__init__(backend="qt6", grok=Grok(REGISTRY), mcp=mcp,
+        super().__init__(backend="qt6", grok=Grok(REGISTRY), mcp=mcp, status_view=_loading.loading_status,
                          navigation=Navigation("AnchorSCAD", menu_only=True, overlay=True),
                          layout="main", lazy_panes={
                              "compare": lambda layout: PaneGroup((layout, "compare"), weights=(1, 1)),
                              "side": lambda layout: PaneGroup((layout, "side"), weights=(7, 3)),
                          })
-        self.directory = directory or Path.home() / ".anchorscad" / "viewer"
+        self.window_icon = anchor_icon
+        self.directory = state_directory(directory)
         self.owns_grok = True  # The desk created this graph and closes it on shutdown.
         self.view_tap = ViewTap()
         self.files = {}
         self.catalog = atom(CATALOG, initial=())
         self.reload_status = atom(RELOAD_STATUS, initial={})
         self.reload_report = atom(RELOAD_REPORT, initial='')
+        self.loading = None
+        self.loading_status = atom(LOADING, initial=None)
+        self.retry = None
         self.preferences = _assembly.BackgroundPreferences(self, Store(self.directory))
         self.timeline = Timeline(self)
         self.add(partial(_explorer.plugin, desk=self, preferences=self.preferences))
@@ -120,8 +152,49 @@ class ViewerDesk(Desktop):
             for path, src in self.files.items()))
 
     def remembered(self, path):
-        value = self.preferences.store.read(address(path), JSON, {})
-        return value if isinstance(value, dict) else {}
+        return remembered(self.preferences.store, path)
+
+    def begin(self, path, index=None, *, python=None, worker=None):
+        """Open a trusted Python file without waiting for its model.
+
+        ``worker`` is one already started for this file. The desk closes it.
+        """
+        saved = self.remembered(path)
+        if worker is None:
+            worker = PythonWorker(path, python or saved.get("python"), trust_python=True, wait=False)
+        self.cancel_loading()
+        self.retry = partial(self.begin, path, index, python=python)
+        self.loading_status.set((f"Loading {path.name}\u2026", ""))
+        self.loading = _loading.Build(
+            worker, partial(first_build, index=index, saved=saved),
+            lambda *result: self.delivery.post(partial(self.finish_loading, path, index, saved, *result)))
+
+    def finish_loading(self, path, index, saved, build, result, error):
+        if build is not self.loading:
+            return  # Cancelling a build also closes its worker.
+        self.loading = None
+        try:
+            if error is not None:
+                raise error
+            source, built = result
+            if path in self.files:
+                source.close()  # Opened again by hand in the meantime.
+                self.show(path, self.files[path].selected)
+            else:
+                self.install_source(source, saved, index, built)
+        except (Exception, SystemExit) as exc:
+            build.worker.close()
+            detail = f"{exc}\n\n{exc.report}" if isinstance(exc, PythonFailure) else str(exc)
+            self.loading_status.set((f"Could not open {path.name}", detail))
+            print(f"Could not open {path}: {exc}", file=sys.stderr)
+        else:
+            self.retry = None
+            self.loading_status.set(None)
+
+    def cancel_loading(self):
+        build, self.loading = self.loading, None
+        if build is not None:
+            build.cancel()
 
     def load(self, path, index=None, *, python=None, trusted=False, replace=False):
         path = Path(path).resolve()
@@ -182,18 +255,14 @@ class ViewerDesk(Desktop):
         self.remember_model(path, source.selected)
         self.refresh_models()
 
-    def install_source(self, source, saved, index):
+    def install_source(self, source, saved, index, built=None):
+        """``built`` is a (token, scene) pair that a thread already prepared."""
         path = source.doc.path
         try:
             token = saved.get("model")
             if source.worker:
                 index = asyncio.run(select_model(source.doc, index, self.directory))
-                if token not in source.choices or source.choices[token].index != index:
-                    matches = [k for k, c in source.choices.items() if c.index == index]
-                    if not matches:
-                        raise ValueError("This shape has no renderable examples")
-                    token = next((k for k in matches if source.choices[k].example == "default"),
-                                 matches[0])
+                token = source.pick(index, token)
             elif index is not None:
                 if not 0 <= index < len(source.choices):
                     raise ValueError("Model index out of range")
@@ -201,7 +270,7 @@ class ViewerDesk(Desktop):
             elif token not in source.choices:
                 token = next(iter(source.choices))
             # Validate before replacing a working session or publishing a new file.
-            scene = source.scene(token)
+            scene = built[1] if built and built[0] == token else source.scene(token)
         except BaseException:
             source.close()
             raise
@@ -210,10 +279,13 @@ class ViewerDesk(Desktop):
             self.close_file(path, replay=True)
         self.files[path] = source
         try:
-            return self.show(path, token, scene)
+            result = self.show(path, token, scene)
         except BaseException:
             self.close_file(path)
             raise
+        if self.loading is None:
+            self.loading_status.set(None)  # Drop the error from an earlier failed start.
+        return result
 
     def show(self, path, token, scene=None, *, record=None):
         source = self.files[path]
@@ -333,14 +405,36 @@ class ViewerDesk(Desktop):
                 child.close()
                 raise
             view.children[state.node_id] = child, reg
-            layout = self.workbench.presentation
-            region = next((r.id for r in layout.regions if any(
-                t.id == layout.active for t in r.tabs)), "main")
+            region, edge = self.split_target(view.origins.pop(state.node_id, view), view)
             result = self.open(ToolLink(prefix + ".viewport"), region=region)
             if isinstance(result, Rejected):
                 self.retire_view(*view.children.pop(state.node_id))
                 raise ValueError(f"Could not open a second view: {result}")
-            self.workbench.split(result.tab_id, region=region, edge="right")
+            if edge:
+                self.workbench.split(result.tab_id, region=region, edge=edge)
+
+    def split_target(self, *views):
+        """Choose the pane of the first open viewer, and the edge that gives the squarest halves.
+
+        The active tab can be a settings or Parts panel, so it does not say which viewer is in use.
+        """
+        layout = self.workbench.presentation
+        for view in views:
+            try:
+                tab = self.viewer_tab(view)
+            except (ValueError, KeyError):
+                continue
+            for region in layout.regions:
+                if any(t.id == tab for t in region.tabs):
+                    widget = view.surface and view.surface.widget
+                    tall = widget is not None and widget.height() > widget.width()
+                    return region.id, "below" if tall else "right"
+            # A floating window cannot be split, so use the pane it came from.
+            home = next((f.home for f in layout.floating if f.tab.id == tab), None)
+            for region in layout.regions:
+                if region.id == home:
+                    return home, "right" if region.tabs else None
+        return "main", "right" if any(r.id == "main" and r.tabs for r in layout.regions) else None
 
     def viewer_tab(self, view):
         if view.parent:
@@ -413,6 +507,8 @@ class ViewerDesk(Desktop):
             self.timeline.flush()
             if action in ("undo", "redo"):
                 return self.timeline.navigate(action)
+            if action == "retry":
+                return self.retry() if self.retry and not self.loading else None
             if action == "settings":
                 return self.settings()
             if action == "request-reload":
@@ -476,6 +572,7 @@ class ViewerDesk(Desktop):
             change = True
 
     def finish(self):
+        self.cancel_loading()
         if self.timeline:
             self.timeline.close()
         for source in self.files.values():

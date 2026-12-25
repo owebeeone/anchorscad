@@ -135,6 +135,8 @@ path = base / 'demo.py'
 path.write_text('from pythonopenscad import Cube; MODEL = Cube(12)')
 with desktop(path, directory=base/'state', trust_python=True) as (desk, root):
     def steps():
+        while path not in desk.files:
+            yield
         yield
         yield
         source = desk.files[path]

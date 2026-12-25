@@ -71,6 +71,12 @@ window. Separate command launches start separate desktops.
   and click **Apply**. **Reset** restores that theme's canvas colour.
   **PNG** includes this background and excludes the tools and labels.
   The theme and its per-theme colours persist across files.
+- A Python file loads in its own process while the window opens. The
+  bottom of the window shows its progress. If the file fails, the error
+  and **Try again** appear there. Files opened later still wait for the build.
+- The window reopens with the size and position it had when it was last
+  closed, whichever file you open. If that monitor is gone, it moves to
+  one that is connected.
 - Glial saves the camera and visibility per file and model, including the
   Python interpreter and example in the identity. On a changed revision,
   refit and restore only unambiguous hidden names. No geometry, Python
@@ -80,7 +86,7 @@ window. Separate command launches start separate desktops.
 
 Drag the **Parts** tab out of the main window to keep the part list on a second monitor. Selecting a row still highlights the matching geometry in its original view. Double-click the blue **Drag to dock** handle to return Parts to its previous pane, or drag the handle over the main window to choose a new location.
 
-Choose **Tools → New view** to open another tab beside the current model. It copies the current camera, selection and visibility and reuses the geometry without running Python again. **Tools → Parts** opens the matching panel. The viewer and its Parts tab have the same number, such as ① or ②.
+Choose **Tools → New view** to split the current viewer and open a second view of its model. A wide viewer splits side by side and a tall one splits top and bottom. It copies the current camera, selection and visibility and reuses the geometry without running Python again. **Tools → Parts** opens the matching panel. The viewer and its Parts tab have the same number, such as ① or ②.
 
 By default the views work independently. Open **Sharing ▾** at the top of Parts when two or more views of the same model are open. Click as many options as you need, then press **Esc** or click outside the menu.
 

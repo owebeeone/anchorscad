@@ -99,6 +99,11 @@ def test_mcp_desktop(tmp_path):
             for layout in ("columns", "rows", "grid", "tabs"):
                 result = await call("arrange_views", targets=[view, second, clone], layout=layout)
                 assert len({item["region"] for item in result["views"]}) == (1 if layout == "tabs" else 3)
+            # A copy of a detached viewer docks in the pane that viewer came from.
+            assert (await call("detach_view", **clone))["detached"]
+            copy = await call("new_view", **clone)
+            assert not (await call("dock_view", **copy))["detached"]
+            assert not (await call("dock_view", **clone))["detached"]
             assert await call("show_model", source_id=model["source_id"], index=0) == view
             for filename in ("../escape.3mf", "unsafe.py"):
                 assert (await client.call_tool("open_mesh", {"filename": filename})).isError
