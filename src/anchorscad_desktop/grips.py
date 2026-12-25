@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     # Inside @pyrolyze an assignment binds the current value of the store ref.
     def use_grip(grip: Grip[T]) -> T: ...
 else:
-    from grip_pyrolyze import use_grip
+    from grip_pyrolyze import use_grip as use_grip
 
 
 class ViewField(Generic[T]):
@@ -94,6 +94,7 @@ PANEL: Grip[CatalogPanel | None] = object_grip("Panel")
 SETTINGS_PANEL: Grip[CatalogPanel | None] = object_grip("SettingsPanel")
 COLOR_DRAFTS: Grip[dict[str, str] | None] = define_grip("ColorDrafts", value_type=dict)
 NAVIGATE: Grip[Callable[[str], object] | None] = object_grip("Navigate")
+RETRY_LOAD: Grip[Callable[[], None] | None] = object_grip("RetryLoad")
 MANAGE: Grip[Callable[..., object] | None] = object_grip("Manage")
 COMMAND: Grip[Callable[..., object] | None] = object_grip("Command")
 SET_OPTION: Grip[Callable[[int | Tools], None] | None] = object_grip("SetOption")

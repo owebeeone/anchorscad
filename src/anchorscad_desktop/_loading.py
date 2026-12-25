@@ -2,12 +2,14 @@
 """Build a Python model on a thread while the desktop stays usable."""
 from threading import Thread
 
+from grip_core import create_atom_value_tap as atom
+from gryth import Plugin
 from pyrolyze.api import pyrolyze
 from pyrolyze.motion import Motion
 from pyrolyze_qt6.extensions.controls import panel_colors
 from pyrolyze_qt6.generated_library import PySide6UiLibrary as Q
 
-from .grips import APPEARANCE, LOADING, use_grip
+from .grips import APPEARANCE, LOADING, RETRY_LOAD, use_grip
 
 
 class Build:
@@ -31,11 +33,18 @@ class Build:
         self.worker.close()
 
 
+def plugin(keys, *, status, retry):
+    return Plugin(keys.plugin("anchorscad.loading"),
+                  status_views={"qt6": loading_status},
+                  root_taps=lambda _: (status, atom(RETRY_LOAD, initial=retry)))
+
+
 @pyrolyze
-def loading_status(desk):
+def loading_status():
     """Fill Gryth's status area while a model loads, or after it failed."""
     status = use_grip(LOADING)
     appearance = use_grip(APPEARANCE)
+    retry = use_grip(RETRY_LOAD)
     if status is None or appearance is None:
         return
     heading, error = status
@@ -54,4 +63,4 @@ def loading_status(desk):
                 Q.CQPlainTextEdit(objectName="anchorscad.loading-error", readOnly=True, plainText=error,
                                   minimumHeight=220)
                 Q.CQPushButton("Try again", objectName="anchorscad.loading-retry",
-                               on_clicked=lambda *_: desk.manage("retry"))
+                               on_clicked=lambda *_: retry() if retry else None)

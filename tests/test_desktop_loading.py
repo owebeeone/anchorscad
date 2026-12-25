@@ -1,6 +1,5 @@
 """The desktop opens while a Python model is still building."""
 import os
-from pathlib import Path
 import subprocess
 import sys
 
@@ -96,6 +95,21 @@ with desktop(path, directory=base / "state", trust_python=True) as (desk, root):
     assert not desk.errors
 """)
     assert "SyntaxError" in result.stderr
+
+
+def test_removing_loading_plugin_clears_its_status_without_a_tab(tmp_path):
+    run(tmp_path, """
+import asyncio
+path.write_text("MODEL = (")
+with desktop(path, directory=base / "state", trust_python=True) as (desk, root):
+    root.host.show()
+    spin(root, desk, lambda: shown(QPushButton, "anchorscad.loading-retry"))
+    registration = desk.plugins[desk.keys.plugin("anchorscad.loading")]
+    assert asyncio.run(desk.remove(registration))
+    spin(root, desk, lambda: not shown(QLabel, "anchorscad.loading"))
+    assert not shown(QPushButton, "anchorscad.loading-retry")
+    assert not desk.errors
+""")
 
 
 def test_opening_another_file_clears_a_failed_start(tmp_path):
