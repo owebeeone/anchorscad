@@ -26,6 +26,7 @@ with desktop(Path(sys.argv[1]), directory=Path(sys.argv[2])) as (desk, root):
     assert not desk.mcp.start()
     assert not desk.mcp.enabled and desk.mcp.worker is None
     assert "mcp extra" in desk.mcp.status.get()[2]
+    assert desk.mcp.setup_required and desk.mcp.config.help_url.endswith("/docs/EnablingMCP.md")
 """
     sample = Path(__file__).parents[1] / "dev-docs/viewer-samples/Spindle.3mf"
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen", HOME=str(tmp_path), USERPROFILE=str(tmp_path))

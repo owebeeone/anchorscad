@@ -15,7 +15,7 @@ from .view_state import Display, CameraState, Instance, VisibilityState
 if TYPE_CHECKING:
     from gryth_pyrolyze.check_menu import CheckMenu
     from pyrolyze_qt6.extensions.inspection import SurfaceBinding
-    from gryth_pyrolyze.appearance import Theme
+    from gryth_pyrolyze.appearance import Appearance, Theme
     from ._explorer import CatalogPanel
 
 Tools = tuple[int, int, bool]
@@ -103,6 +103,7 @@ EDIT_COLORS: Grip[Callable[[dict], None] | None] = object_grip("EditColors")
 
 
 # Intern the same framework keys that Gryth resolves through Keys(registry).
+APPEARANCE: Grip[Appearance | None] = object_grip("APPEARANCE", scope="gryth")
 PALETTE: Grip[Theme | None] = object_grip("PALETTE", scope="gryth")
 THEME_COLORS: Grip[Mapping[str, str] | None] = object_grip("THEME_COLORS", scope="gryth")
 

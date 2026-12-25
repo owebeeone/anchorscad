@@ -1,6 +1,8 @@
 """AnchorSCAD discovery defaults and per-launch tool permissions."""
 from pathlib import Path
 
+MCP_HELP = "https://github.com/owebeeone/anchorscad/blob/main/docs/EnablingMCP.md"
+
 
 def discovery_directory(value=None):
     if value is None:
@@ -20,7 +22,7 @@ def viewer_config(file, discovery_dir, instance_name):
     return MCPConfig(
         name="AnchorSCAD", directory=discovery_directory(discovery_dir),
         instance_name=file.stem if instance_name is None else instance_name,
-        extra="AnchorSCAD", label="Enable MCP for this viewer",
+        extra="AnchorSCAD", help_url=MCP_HELP, label="Enable MCP for this viewer",
         scope="Connected clients can inspect models, capture images, change views and themes, "
               "use undo and open meshes from the initial model folder.",
     )

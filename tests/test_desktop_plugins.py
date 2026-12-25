@@ -26,6 +26,8 @@ def smoke(directory, mode):
     from PySide6.QtWidgets import (QApplication, QFileDialog, QInputDialog, QMessageBox,
                                    QPushButton, QMenu, QScrollArea)
     from anchorscad_desktop.desktop import desktop
+    from gryth_pyrolyze.appearance import THEMES
+    from pyrolyze_qt6.extensions.controls import panel_colors
     from pyrolyze_qt6.extensions.inspection import Canvas, CheckTree as Parts
 
     samples = Path(__file__).resolve().parents[1] / "dev-docs/viewer-samples"
@@ -160,6 +162,16 @@ PYTHONOPENSCAD_MODELS = [box, ball]
 
             scroll = next(w for w in widgets(QScrollArea) if w.objectName() == "assembly.parts-scroll")
             assert scroll.verticalScrollBar().maximum() == 0
+            original_theme = desk.appearance.get().theme
+            for theme in (*THEMES, original_theme):
+                desk.update_appearance(theme=theme)
+                yield
+                yield
+                scroll = next(w for w in widgets(QScrollArea) if w.objectName() == "assembly.parts-scroll")
+                expected = panel_colors(desk.appearance.get())[0].lower()
+                for surface in (scroll.viewport(), scroll.widget().findChild(Parts)):
+                    color = surface.grab().toImage().pixelColor(0, 0).name()
+                    assert color == expected, (theme, surface)
             scroll.setFixedSize(140, 105)
             yield
             bar = scroll.verticalScrollBar()

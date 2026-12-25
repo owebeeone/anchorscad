@@ -7,11 +7,12 @@ from gryth_pyrolyze import TAB
 from gryth_pyrolyze.check_menu import CheckMenu
 from pyrolyze.api import ComponentRef, pyrolyze
 from pyrolyze_qt6.generated_library import PySide6UiLibrary as Q
+from pyrolyze_qt6.extensions.controls import panel_colors
 from pyrolyze_qt6.extensions.inspection import SurfaceBinding, inspection
 
 from .grips import (
     use_grip,
-    RELOAD_STATUS, DISPLAY_SHARING, DISPLAY, CAMERA, COMMAND, GROUP, HISTORY, IS_VIEW, MOUNT, NAVIGATE, PALETTE, PANEL, SCENE, SELECTION,
+    APPEARANCE, RELOAD_STATUS, DISPLAY_SHARING, DISPLAY, CAMERA, COMMAND, GROUP, HISTORY, IS_VIEW, MOUNT, NAVIGATE, PALETTE, PANEL, SCENE, SELECTION,
     SET_OPTION, SHARING, SHARING_MENU, THEME_COLORS, TITLE, TOOLS, VIEW, VISIBILITY,
 )
 from ._explorer import CatalogPanel
@@ -81,9 +82,16 @@ def assembly_tab():
         mode = use_grip(GROUP)
         spec = parts(PartsState(scene, visibility, selection), mode, command, open_tool, choose)
         sharing = use_grip(SHARING)
+        appearance = use_grip(APPEARANCE)
+        if appearance is None:
+            return
+        # Fill the page and tree container without restyling their controls. Qt can
+        # reset the container's palette when an ancestor's style sheet changes.
+        fill = f"QWidget#assemblyPartsPage, CheckTree {{ background: {panel_colors(appearance)[0]}; }}"
         with Q.CQScrollArea(objectName="assembly.parts-scroll", widgetResizable=True,
                             styleSheet="QScrollArea { border: 0; }"):
-            with Q.CQWidget(minimumHeight=172 if sharing[0] else 136):
+            with Q.CQWidget(objectName="assemblyPartsPage", styleSheet=fill,
+                            minimumHeight=172 if sharing[0] else 136):
                 with Q.CQVBoxLayout():
                     if sharing[0]:
                         menu = use_grip(SHARING_MENU)
