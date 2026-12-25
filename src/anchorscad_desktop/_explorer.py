@@ -1,5 +1,7 @@
 #@pyrolyze
 """One dockable model catalogue across the viewer's loaded documents."""
+from collections.abc import Callable
+from dataclasses import dataclass
 from functools import partial
 
 from grip_core import create_atom_value_tap as atom
@@ -9,6 +11,7 @@ from gryth_pyrolyze.appearance import THEMES
 from gryth_pyrolyze.binding import Binding
 from gryth_pyrolyze.shell import Item, Mount
 from pyrolyze.api import ComponentRef, pyrolyze
+from pyrolyze_qt6.extensions.controls import DesktopButton
 from pyrolyze_qt6.generated_library import PySide6UiLibrary as Q
 
 from .grips import (
@@ -28,6 +31,28 @@ def reload_errors():
     Q.CQPlainTextEdit(objectName="anchorscad.reload-report", readOnly=True,
                        plainText=report or "No Python reload errors this session.",
                        styleSheet="font-family: Consolas, monospace; padding: 8px;")
+
+
+@dataclass(frozen=True)
+class ModelButton(Item):
+    """Show a model, with a mark on the same button to unload it."""
+    close_action: Callable[[], None] | None = None
+    close_name: str = ""
+    close_label: str = ""
+
+
+@dataclass(frozen=True)
+class PathHint(Item):
+    """A path that can be selected or copied in full."""
+    tooltip: str = ""
+    copy_text: str = ""
+    copy_name: str = ""
+    copy_label: str = ""
+
+
+def path_hint(key, path, label):
+    return PathHint(key, "hint", str(path), tooltip=str(path), copy_text=str(path),
+                    copy_name=f"desktop.{key}-copy", copy_label=label)
 
 
 class CatalogPanel:
@@ -65,9 +90,9 @@ def rows(catalog, action, availability, notices=None):
     for i, (path, python, entries) in enumerate(catalog):
         key = f"file-{i}"
         items.append(Item(key, "heading", path.name))
-        items.append(Item(key + "-path", "hint", str(path)))
+        items.append(path_hint(key + "-path", path, "Copy file path"))
         if python:
-            items.append(Item(key + "-venv", "hint", str(python)))
+            items.append(path_hint(key + "-venv", python, "Copy Python path"))
             busy, feedback = (notices or {}).get(path, (False, ""))
             items.append(Item(key + "-reload", "button", "Reloading..." if busy else "Reload",
                               partial(action, "request-reload", path), enabled=not busy))
@@ -77,11 +102,17 @@ def rows(catalog, action, availability, notices=None):
                               partial(action, "change", path)))
         for j, (token, label, loaded) in enumerate(entries):
             row = f"{key}-model-{j}"
-            items.append(Item(row, "button", label, partial(action, "show", path, token),
-                              row=row, weight=3))
-            if loaded:
-                items.append(Item(row + "-unload", "button", "Unload", partial(
-                    action, "unload", path, token), row=row))
+            show = partial(action, "show", path, token)
+            unload = partial(action, "unload", path, token) if loaded else None
+            if hasattr(DesktopButton, "present_close"):
+                items.append(ModelButton(
+                    row, "button", label, show, close_action=unload,
+                    close_name=f"desktop.{row}-unload", close_label=f"Unload {label}"))
+                continue
+            # Older Qt providers need a separate button.
+            items.append(Item(row, "button", label, show, row=row, weight=3))
+            if unload:
+                items.append(Item(row + "-unload", "button", "Unload", unload, row=row))
         items.append(Item(key + "-close", "button", "Close file", partial(action, "close", path)))
     items.append(Item("settings", "button", "Settings", partial(action, "settings")))
     return items

@@ -23,7 +23,7 @@ def smoke(directory, mode):
     from PySide6.QtCore import Qt, QTimer, QMimeData, QUrl
     from PySide6.QtGui import QDragEnterEvent, QDropEvent
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import (QApplication, QFileDialog, QInputDialog, QMessageBox,
+    from PySide6.QtWidgets import (QAbstractButton, QApplication, QFileDialog, QInputDialog, QMessageBox,
                                    QPushButton, QMenu, QScrollArea)
     from anchorscad_desktop.desktop import desktop
     from gryth_pyrolyze.appearance import THEMES
@@ -85,7 +85,7 @@ PYTHONOPENSCAD_MODELS = [box, ball]
             c.parentWidget().findChild(QPushButton, "assembly." + key).click()
 
         def panel(key):
-            buttons = {w.objectName(): w for w in widgets(QPushButton)}
+            buttons = {w.objectName(): w for w in widgets(QAbstractButton)}
             assert "desktop." + key in buttons, (list(buttons), desk.errors, desk.catalog.get())
             buttons["desktop." + key].click()
 
@@ -330,6 +330,15 @@ PYTHONOPENSCAD_MODELS = [box, ball]
             yield
             assert canvas(models).state.camera == zoomed
             assert marker.read_text() == "MBA" and a.state.camera == initial.camera and a.state.visibility == initial.visibility
+            for key, value in (("path", models), ("venv", desk.files[models].worker.python)):
+                button = next(w for w in widgets(QAbstractButton) if w.objectName() == f"desktop.file-1-{key}-copy")
+                assert button.parentWidget().text() == str(value)
+                assert button.parentWidget().textInteractionFlags() & Qt.TextSelectableByMouse
+                with patch.object(QApplication, "clipboard") as clipboard:
+                    button.click()
+                clipboard().setText.assert_called_once_with(str(value))
+            mark = next(w for w in widgets(QAbstractButton) if w.objectName() == "desktop.file-1-model-1-unload")
+            assert mark.parentWidget().objectName() == "desktop.file-1-model-1"
             panel("file-1-model-1-unload")
             yield
             assert len(desk.files[models].loaded) == 1
