@@ -139,8 +139,11 @@ def test_async_http_discovery(tmp_path):
 
     async def exercise():
         proc = await asyncio.create_subprocess_exec(
-            *cli, "--http", "--trust-model", str(trusted), "--discovery-dir", str(folder),
-            "--instance-name", "Gear assembly", str(sample), env=env)
+            # Windows venv launchers can start the actual interpreter as a child.
+            sys.executable, "-c", "import os, runpy; print(os.getpid(), flush=True); "
+            "runpy.run_module('anchorscad_desktop.mcp_server', run_name='__main__')",
+            "--http", "--trust-model", str(trusted), "--discovery-dir", str(folder),
+            "--instance-name", "Gear assembly", str(sample), env=env, stdout=asyncio.subprocess.PIPE)
         try:
             for _ in range(200):
                 if proc.returncode is not None or list(folder.glob("*.json")):
@@ -148,7 +151,7 @@ def test_async_http_discovery(tmp_path):
                 await asyncio.sleep(.1)
             entries = list(discover(folder))
             entry, = entries
-            assert entry["pid"] == proc.pid
+            assert entry["pid"] == int(await proc.stdout.readline())
             assert entry["instance_name"] == "Gear assembly"
             assert entry["metadata"] == {"initial_model": sample.name}
             assert await scan("gear") == []

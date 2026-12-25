@@ -105,11 +105,19 @@ def smoke(directory, mode):
                 viewport = canvas.parentWidget()
                 image = viewport.grab(tools.geometry()).toImage()
                 x = image.width() // 2
-                border = image.pixelColor(x, 0).lightness()
+                # Newer Qt providers leave an inset for the palette shadow.
+                top = int(tools.outline.boundingRect().top() * image.devicePixelRatio())
+                border = image.pixelColor(x, top).lightness()
                 background = image.pixelColor(0, 0).lightness()
                 assert abs(border - background) > 30
                 assert (border > background) == (canvas.ink.lightness() > 128)
-                assert image.pixelColor(x, 2).name() == THEMES[desk.appearance.get().theme].panel
+                from PySide6.QtGui import QColor
+                theme = THEMES[desk.appearance.get().theme]
+                panel = QColor(theme.panel)
+                window = QColor(getattr(theme, "window", theme.panel))
+                tint = tuple(round((3 * a + b) / 4) for a, b in zip(window.getRgb(), panel.getRgb()))
+                fill = image.pixelColor(x, top + round(2 * image.devicePixelRatio()))
+                assert fill.getRgb() in (panel.getRgb(), tint), fill.name()
                 assert viewport.childAt(tools.pos() + QPoint(10, 21)) is tools
                 assert viewport.childAt(tools.pos() + QPoint(tools.width() - 1, 0)) is canvas
                 if tools.body.isVisible():

@@ -133,3 +133,83 @@ def test_an_untrusted_file_still_fails_before_the_window(tmp_path):
     with pytest.raises(PermissionError):
         with desktop(path, directory=tmp_path / "state"):
             pytest.fail("Opened an untrusted file")
+
+
+RELOAD = """
+def open_model(root, desk):
+    root.host.show()
+    spin(root, desk, lambda: path in desk.files)
+    path.write_text(SLOW.replace("Cube(12)", "Cube(9)").replace("other, slow", "slow"))
+def busy(desk):
+    return desk.reload_status.get().get(path, (False, ""))[0]
+"""
+
+
+def test_window_stays_usable_during_a_reload(tmp_path):
+    run(tmp_path, RELOAD + """
+path.write_text("from pythonopenscad import Cube\\ndef slow():\\n    return Cube(12)\\nPYTHONOPENSCAD_MODELS = [slow]")
+with desktop(path, directory=base / "state", trust_python=True) as (desk, root):
+    open_model(root, desk)
+    view = desk.files[path].loaded[desk.files[path].selected][0]
+    before = view.scene
+    started = time.monotonic()
+    desk.manage("request-reload", path)
+    assert time.monotonic() - started < 1 and busy(desk)
+    assert desk.reload_status.get()[path][1] == "Reloading demo.py..."
+    end = time.monotonic() + 1.5
+    spin(root, desk, lambda: time.monotonic() > end)
+    assert busy(desk) and view.scene is before
+    gate.touch()
+    spin(root, desk, lambda: not busy(desk))
+    assert "geometry updated" in desk.reload_status.get()[path][1]
+    assert view.scene is not before and not desk.reloads
+    path.write_text("MODEL = (")
+    desk.manage("request-reload", path)
+    spin(root, desk, lambda: not busy(desk))
+    assert "Reload failed" in desk.reload_status.get()[path][1]
+    assert "SyntaxError" in desk.reload_report.get() and path in desk.files
+""")
+
+
+def test_closing_a_file_stops_its_reload(tmp_path):
+    run(tmp_path, RELOAD + """
+path.write_text("from pythonopenscad import Cube\\nMODEL = Cube(12)")
+with desktop(path, directory=base / "state", trust_python=True) as (desk, root):
+    open_model(root, desk)
+    desk.manage("request-reload", path)
+    worker = desk.reloads[path].worker
+    started = time.monotonic()
+    desk.manage("close", path)
+    assert time.monotonic() - started < 1.5
+    assert worker.process.poll() is not None
+    assert not desk.reloads and path not in desk.files and path not in desk.reload_status.get()
+""")
+
+
+def test_reload_recovers_from_missing_file_and_rebuilds_renamed_model_off_thread(tmp_path):
+    run(tmp_path, RELOAD + """
+from threading import current_thread, main_thread
+from anchorscad_desktop.worker import PythonWorker
+
+path.write_text("from pythonopenscad import Cube\\ndef old(): return Cube(12)\\nPYTHONOPENSCAD_MODELS = [old]")
+with desktop(path, directory=base / "state", trust_python=True) as (desk, root):
+    open_model(root, desk)
+    original = desk.files[path]
+    path.unlink()
+    desk.manage("request-reload", path)
+    assert not busy(desk) and not desk.reloads
+    assert "Reload failed" in desk.reload_status.get()[path][1]
+    assert desk.files[path] is original
+
+    scene = PythonWorker.scene
+    def checked_scene(*args):
+        assert current_thread() is not main_thread()
+        return scene(*args)
+    PythonWorker.scene = checked_scene
+    path.write_text("from pythonopenscad import Cube\\ndef renamed(): return Cube(8)\\nPYTHONOPENSCAD_MODELS = [renamed]")
+    desk.manage("request-reload", path)
+    spin(root, desk, lambda: not busy(desk))
+    assert "Reloaded in" in desk.reload_status.get()[path][1], desk.reload_report.get()
+    source = desk.files[path]
+    assert source.choices[source.selected].label == "renamed"
+""")

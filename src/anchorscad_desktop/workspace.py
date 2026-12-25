@@ -93,6 +93,19 @@ def first_build(worker, *, index, saved):
     return source, (token, source.scene(token))
 
 
+def rebuild(worker, *, tokens, previous=None):
+    """Build a snapshot of the open models without reading live UI state."""
+    if previous is None:
+        worker.connect()
+        source, ready = python_source(worker), {}
+    else:
+        source, ready = previous
+    for token in tokens:
+        if token in source.choices and token not in ready:
+            ready[token] = source.scene(token)
+    return source, ready
+
+
 def read_source(path, python=None, *, trusted=False):
     if path.suffix.lower() == ".py":
         return python_source(PythonWorker(path, python, trust_python=trusted))
@@ -125,6 +138,7 @@ class ViewerDesk(Desktop):
         self.reload_status = atom(RELOAD_STATUS, initial={})
         self.reload_report = atom(RELOAD_REPORT, initial='')
         self.loading = None
+        self.reloads = {}
         self.loading_status = atom(LOADING, initial=None)
         self.retry = None
         self.preferences = _assembly.BackgroundPreferences(self, Store(self.directory))
@@ -221,30 +235,52 @@ class ViewerDesk(Desktop):
         if self.reload_status.get().get(path, (False, ""))[0]:
             return
         source = self.files[path]
+        if source.worker is None:
+            return self.manage("reload", path)  # Reports why it can't reload.
         self.reload_notice(path, True, "Reloading " + path.name + "...")
+        started = perf_counter()
+        # A local Reload click authorizes one fresh run with this file's interpreter.
+        worker = PythonWorker(path, source.worker.python, trust_python=True, wait=False)
+        self.start_reload(path, started, worker, tuple(source.loaded))
 
-        def run():
-            if self.stopping or self.files.get(path) is not source:
-                return
-            self.manage("reload", path)
+    def start_reload(self, path, started, worker, tokens, previous=None):
+        try:
+            self.reloads[path] = _loading.Build(
+                worker, partial(rebuild, tokens=tokens, previous=previous),
+                lambda *result: self.delivery.post(partial(self.finish_reload, path, started, *result)))
+        except Exception:
+            worker.close()
+            raise
 
-        # Let Gryth paint the busy state before the synchronous Python build.
-        ui.defer(80, run)
+    def finish_reload(self, path, started, build, result, error):
+        if self.reloads.get(path) is not build:
+            return  # Cancelling a build also closes its worker.
+        del self.reloads[path]
+        if error is not None:
+            build.worker.close()
+        self.manage("reload", path, reload=(started, result, error))
 
-    def reload_python(self, path):
-        """A local Reload click authorizes one fresh run with this file's interpreter."""
+    def cancel_reload(self, path):
+        build = self.reloads.pop(path, None)
+        if build is not None:
+            build.cancel()
+            self.reload_status.set({k: v for k, v in self.reload_status.get().items() if k != path})
+
+    def reload_python(self, path, built=None):
+        """Replace a file's models. ``built`` is what ``rebuild`` returned, if it already ran."""
         source = self.files[path]
         if source.worker is None:
             raise ValueError("Reload requires a Python source")
         self.timeline.flush()
-        fresh = read_source(path, source.worker.python, trusted=True)
+        fresh, ready = built or (read_source(path, source.worker.python, trusted=True), {})
         # A removed model can still be referenced by undo. Keep the old catalog
         # with its original document and use normal file replacement in that case.
         if not source.loaded or source.choices.keys() - fresh.choices.keys():
             selected = fresh.choices.get(source.selected)
-            return self.install_source(fresh, self.remembered(path), selected.index if selected else None)
+            return self.install_source(fresh, self.remembered(path), selected.index if selected else None,
+                                       reload_scenes=ready if built else None)
         try:
-            scenes = {key: fresh.scene(key) for key in source.loaded}
+            scenes = {key: ready[key] if built else fresh.scene(key) for key in source.loaded}
             self.timeline.replace_geometry(source, scenes)
         except BaseException:
             fresh.close()
@@ -255,7 +291,7 @@ class ViewerDesk(Desktop):
         self.remember_model(path, source.selected)
         self.refresh_models()
 
-    def install_source(self, source, saved, index, built=None):
+    def install_source(self, source, saved, index, built=None, *, reload_scenes=None):
         """``built`` is a (token, scene) pair that a thread already prepared."""
         path = source.doc.path
         try:
@@ -270,7 +306,10 @@ class ViewerDesk(Desktop):
             elif token not in source.choices:
                 token = next(iter(source.choices))
             # Validate before replacing a working session or publishing a new file.
-            scene = built[1] if built and built[0] == token else source.scene(token)
+            if reload_scenes is not None:
+                scene = reload_scenes[token]
+            else:
+                scene = built[1] if built and built[0] == token else source.scene(token)
         except BaseException:
             source.close()
             raise
@@ -369,6 +408,7 @@ class ViewerDesk(Desktop):
 
     def close_file(self, path, *, replay=False):
         source = self.files[path]
+        self.cancel_reload(path)
         if not replay:
             self.timeline.flush()
         try:
@@ -502,7 +542,7 @@ class ViewerDesk(Desktop):
             self.timeline.set_colors(self.appearance.get().color_overrides)
         return result
 
-    def manage(self, action, path=None, token=None):
+    def manage(self, action, path=None, token=None, *, reload=None):
         try:
             self.timeline.flush()
             if action in ("undo", "redo"):
@@ -518,8 +558,28 @@ class ViewerDesk(Desktop):
                     return {key: self.timeline.geometry[view.record.geometry_id].revision
                             for key, (view, _) in self.files[path].loaded.items()}
                 before = revisions()
-                started = perf_counter()
-                result = self.reload_python(path)
+                started, built, error = reload or (perf_counter(), None, None)
+                if error is not None:
+                    raise error
+                if built is not None:
+                    # A model may have opened during the build, or the selected
+                    # example may have disappeared from the new Python file.
+                    fresh, ready = built
+                    source = self.files[path]
+                    try:
+                        if not source.loaded or source.choices.keys() - fresh.choices.keys():
+                            selected = fresh.choices.get(source.selected)
+                            index = asyncio.run(select_model(fresh.doc, selected.index if selected else None,
+                                                             self.directory))
+                            needed = (fresh.pick(index, self.remembered(path).get("model")),)
+                        else:
+                            needed = tuple(source.loaded)
+                    except Exception:
+                        fresh.close()
+                        raise
+                    if any(token not in ready for token in needed):
+                        return self.start_reload(path, started, fresh.worker, needed, built)
+                result = self.reload_python(path, built)
                 elapsed = perf_counter() - started
                 outcome = "geometry updated" if before != revisions() else "geometry unchanged"
                 self.reload_notice(path, False, f"Reloaded in {elapsed:.2f} seconds  \u00b7  {outcome}")
@@ -543,7 +603,7 @@ class ViewerDesk(Desktop):
             if python is not None:
                 return self.load(path, python=python, trusted=True, replace=action == "change")
         except (Exception, SystemExit) as exc:
-            if action == "reload":
+            if action in ("reload", "request-reload"):
                 self.reload_notice(path, False, "Reload failed - see Reload errors")
                 from traceback import format_exc
 
@@ -573,6 +633,8 @@ class ViewerDesk(Desktop):
 
     def finish(self):
         self.cancel_loading()
+        for path in list(self.reloads):
+            self.cancel_reload(path)
         if self.timeline:
             self.timeline.close()
         for source in self.files.values():
