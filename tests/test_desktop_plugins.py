@@ -111,6 +111,10 @@ PYTHONOPENSCAD_MODELS = [box, ball]
             a = canvas(spindle)
             a.window().resize(1650, 850)
             yield
+            small = a.window().windowIcon().pixmap(16, 16).toImage()
+            hues = {small.pixelColor(x, y).hue() // 60 for x in range(16) for y in range(16)
+                    if small.pixelColor(x, y).alpha() > 200 and small.pixelColor(x, y).saturation() > 100}
+            assert len(hues) >= 3, hues  # The red, green and blue anchor.
             initial = a.state
             first_id = desk.workbench.presentation.active
             if mode == "restart":

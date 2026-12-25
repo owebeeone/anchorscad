@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="3 2 18 18" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <!-- The AnchorSCAD Viewer icon, cropped to stay readable in a taskbar. -->
+  <path d="M12 8v11" stroke="#ef4444"/>
+  <circle cx="12" cy="6" r="3" stroke="#3b82f6" fill="#dbeafe"/>
+  <path d="M5 12h14" stroke="#22c55e"/>
+  <path d="M6 17 Q12 21 18 17" stroke="#3b82f6"/>
+</svg>
