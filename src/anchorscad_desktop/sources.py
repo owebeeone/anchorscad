@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from .discovery import Document, discover
+from .glb import load_glb
 from .scene import Scene, load_scene, load_stl, split_build
 from .selection import model_keys
 from .worker import PythonWorker
@@ -95,6 +96,9 @@ def read_source(path, python=None, *, trusted=False):
     if path.suffix.lower() == ".py":
         return python_source(PythonWorker(path, python, trust_python=trusted))
     doc = discover(path)
-    scenes = split_build(load_scene(path)) if doc.kind == "3MF" else {"main": load_stl(path)}
+    if doc.kind == "3MF":
+        scenes = split_build(load_scene(path))
+    else:
+        scenes = {"main": (load_glb if doc.kind == "GLB" else load_stl)(path)}
     return Source(doc, {k: Choice(path.stem if len(scenes) == 1 else f"{i}. {s.name}", mesh=s)
                         for i, (k, s) in enumerate(scenes.items(), 1)})

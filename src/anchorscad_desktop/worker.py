@@ -36,16 +36,20 @@ def encode(scene):
 
 
 def decode(path, data):
+    from dataclasses import replace
+
     import numpy as np
     from .scene import Scene, Material, mesh_part
 
     def array(value, dtype):
         return np.frombuffer(base64.b64decode(value, validate=True), dtype=dtype).reshape(-1, 3)
 
-    parts = tuple(mesh_part(p["path"][0], p["labels"][0], Material(**p["material"]),
-                            array(p["vertices"], np.float64), array(p["faces"], np.uint32),
-                            p["printable"], array(p["colours"], np.uint8) if p.get("colours") is not None else None)
-                  for p in data["parts"])
+    parts = tuple(
+        replace(mesh_part(p["path"][-1], p["labels"][-1], Material(**p["material"]),
+                          array(p["vertices"], np.float64), array(p["faces"], np.uint32),
+                          p["printable"], array(p["colours"], np.uint8) if p.get("colours") is not None else None),
+                path=tuple(p["path"]), labels=tuple(p["labels"]))
+        for p in data["parts"])
     if not parts or not any(p.printable for p in parts):
         raise ValueError("Expected printable solid geometry")
     return Scene(path, data["name"], parts, data["revision"])

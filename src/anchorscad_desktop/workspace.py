@@ -301,7 +301,7 @@ class ViewerDesk(Desktop):
                 return self.close_file(path)
             if action == "open":
                 if path is None:
-                    path = ui.open_file("Open model", "Models (*.3mf *.stl *.py)")
+                    path = ui.open_file("Open model", "Models (*.3mf *.stl *.glb *.py)")
                     if not path:
                         return
                 path = Path(path).resolve()

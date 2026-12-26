@@ -221,3 +221,33 @@ PYTHONOPENSCAD_MODELS = [Union()(Cube(3)),
         assert worker.output().count("BUILT") == 1
     finally:
         worker.close()
+
+
+def test_components_group_their_materials(tmp_path):
+    p = pytest.importorskip("pythonopenscad")
+    from anchorscad_desktop.scene import load_scene
+
+    path = tmp_path / "model.py"
+    path.write_text("""from pythonopenscad import Component, Cube, LazyUnion
+from pythonopenscad.materials import Material
+r1 = Component("power/R1", "R1")
+MODEL = LazyUnion()(
+    Cube(1).setDescriptor(Material("body", component=r1)),
+    Cube(1).translate([2, 0, 0]).setDescriptor(Material("lead", component=r1)),
+    Cube(1).translate([4, 0, 0]).setDescriptor(Material("board")))
+""")
+    worker = PythonWorker(path, trust_python=True)
+    try:
+        scene = worker.scene(0, None)
+    finally:
+        worker.close()
+    assert [part.labels for part in scene.parts] == [("R1", "body"), ("R1", "lead"), ("board",)]
+    assert {len(paths) for paths in scene.groups().values()} == {1, 2}
+
+    from pythonopenscad.materials import Material
+    r1 = p.Component("power/R1", "R1")
+    model = p.LazyUnion()(*[p.Cube(1).translate([2 * i, 0, 0]).setDescriptor(Material(name, component=r1))
+                            for i, name in enumerate(("body", "lead"))])
+    p.generate_resources(model, three_mf=tmp_path / "model.3mf")
+    saved = load_scene(tmp_path / "model.3mf")
+    assert [part.labels[-2:] for part in saved.parts] == [("R1", "body"), ("R1", "lead")]

@@ -8,6 +8,8 @@ from typing import Any, Literal
 from mcp.server.fastmcp import Image
 from pydantic import BaseModel, ConfigDict, Field
 
+from .discovery import MESH_SUFFIXES
+
 
 class ViewTarget(BaseModel):
     view_id: str
@@ -32,8 +34,8 @@ def mesh_path(folder, name):
     if path.anchor or ".." in path.parts or ":" in name:
         raise ValueError("Use a relative mesh filename inside the model directory")
     path = (folder / path).resolve()
-    if not path.is_relative_to(folder) or path.suffix.lower() not in (".stl", ".3mf") or not path.is_file():
-        raise ValueError("Expected an existing STL or 3MF inside the model directory")
+    if not path.is_relative_to(folder) or path.suffix.lower() not in MESH_SUFFIXES or not path.is_file():
+        raise ValueError("Expected an existing STL, 3MF or GLB inside the model directory")
     return path
 
 
@@ -68,7 +70,7 @@ def install(server, desk, ui, *, folder, trusted_model):
 
     @server.tool()
     async def open_mesh(filename: str) -> list[dict]:
-        """Open or focus a relative STL or 3MF in the launch model's directory. Never runs Python."""
+        """Open or focus a relative STL, 3MF or GLB in the launch model's directory. Never runs Python."""
         path = mesh_path(folder, filename)
 
         def load():

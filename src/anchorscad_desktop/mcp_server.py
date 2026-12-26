@@ -4,12 +4,13 @@ import json
 import os
 from pathlib import Path
 
+from .discovery import MESH_SUFFIXES
 from .mcp_config import discovery_arguments
 
 
 def main():
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("filename", type=Path, nargs="?", help="Initial 3MF or STL. Its directory is the mesh root.")
+    parser.add_argument("filename", type=Path, nargs="?", help="Initial 3MF, STL or GLB. Its directory is the mesh root.")
     parser.add_argument("--state-dir", type=Path, default=Path.home()/".anchorscad"/"mcp-viewer")
     parser.add_argument("--trust-model", type=Path, help="Allow MCP to execute this trusted Python model with your privileges")
     discovery_arguments(parser)
@@ -31,8 +32,8 @@ def main():
     if not args.filename:
         parser.error("Choose a mesh file or --list-viewers")
     file = args.filename.resolve()
-    if not file.is_file() or file.suffix.lower() not in (".stl", ".3mf"):
-        parser.error("Launch with a 3MF or STL file")
+    if not file.is_file() or file.suffix.lower() not in MESH_SUFFIXES:
+        parser.error("Launch with a 3MF, STL or GLB file")
     if args.trust_model and (not args.trust_model.is_file() or args.trust_model.suffix.lower() != ".py"):
         parser.error("--trust-model requires an existing Python file")
     token = os.environ.pop("ANCHORSCAD_MCP_TOKEN", "")

@@ -9,6 +9,8 @@ from pathlib import Path
 from types import ModuleType
 from uuid import uuid4
 
+MESH_SUFFIXES = (".stl", ".3mf", ".glb")
+
 
 @dataclass(frozen=True)
 class Model:
@@ -159,10 +161,10 @@ def discover(filename, *, trust_python=False):
     if not path.is_file():
         raise FileNotFoundError(f"Not a file: {path}")
     suffix = path.suffix.lower()
-    if suffix in (".stl", ".3mf"):
+    if suffix in MESH_SUFFIXES:
         return Document(path, suffix[1:].upper())
     if suffix != ".py":
-        raise ValueError("Supported files: .stl, .3mf, .py")
+        raise ValueError("Supported files: .stl, .3mf, .glb, .py")
     if not trust_python:
         raise PermissionError("Python runs with your privileges. Use --trust-python only for trusted code.")
     module = _load(path)

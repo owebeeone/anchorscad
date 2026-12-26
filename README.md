@@ -103,7 +103,7 @@ Switch from **Assembly** to **Materials** and hide the green seal to expose the 
 anchorscad-desktop SpacerStack.3mf
 ```
 
-Drag files into the window or use **Tools → Open**. Each new model opens in a tab. Reopening a loaded model focuses its existing view. The viewer accepts ASCII and binary STL files and portable 3MF assemblies. It does not open native `.scad` source or every slicer-specific 3MF extension.
+Drag files into the window or use **Tools → Open**. Each new model opens in a tab. Reopening a loaded model focuses its existing view. The viewer accepts ASCII and binary STL files and portable 3MF assemblies and GLB files, including those that KiCad exports. GLB textures are not shown, and translucent materials look solid. It does not open native `.scad` source or every slicer-specific 3MF extension.
 
 ### Inspect a 3MF assembly
 

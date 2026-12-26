@@ -1,10 +1,11 @@
-"""Open STL, portable 3MF and trusted Python models in one Gryth desktop."""
+"""Open STL, portable 3MF, GLB and trusted Python models in one Gryth desktop."""
 
 import asyncio
 from contextlib import contextmanager
 from pathlib import Path
 import sys
 
+from .discovery import MESH_SUFFIXES
 from .mcp_config import discovery_arguments, register_tools, viewer_config
 
 
@@ -46,7 +47,7 @@ def desktop(filename, selected=None, directory=None, *, python=None, trust_pytho
             desk.load(path, selected)
         root = desk.mount()
         try:
-            with desktop_events(desk, root, suffixes=(".stl", ".3mf", ".py"),
+            with desktop_events(desk, root, suffixes=(*MESH_SUFFIXES, ".py"),
                                 on_open=partial(desk.manage, "open"), on_history=desk.timeline.navigate):
                 yield desk, root
         finally:

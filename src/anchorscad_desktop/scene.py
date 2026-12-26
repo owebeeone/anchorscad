@@ -1,6 +1,6 @@
 """Portable 3MF assembly adapter. Coordinates are in millimetres."""
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from io import BytesIO
 from zipfile import BadZipFile, ZipFile
@@ -155,8 +155,6 @@ def load_scene(filename):
 
 def split_build(scene):
     """Separate printable roots only. Nonprintable references belong to the file."""
-    from dataclasses import replace
-
     roots = {}
     for part in scene.parts:
         if part.printable:
@@ -231,7 +229,8 @@ def python_scene(doc, index, example, session):
     digest = sha256()
     parts = []
     palette = {}
-    for i, (name, printable, solid) in enumerate(regions):
+    for i, region in enumerate(regions):
+        name, printable, solid = region
         mesh = solid.to_mesh64()
         values = mesh.vert_properties
         colour = "#95A4B7"
@@ -250,6 +249,11 @@ def python_scene(doc, index, example, session):
         identity = name or "Unassigned", colour, printable
         mat = Material(0, palette.setdefault(identity, len(palette)), identity[0], colour)
         part = mesh_part(f"region-{i}", str(title), mat, values[:, :3], mesh.tri_verts, printable, colours)
+        component = getattr(region, "component", None)
+        if component:
+            # Group the materials of a component, as in a 3MF file.
+            part = replace(part, path=(f"component-{component.id}",) + part.path,
+                           labels=(component.label or component.id,) + part.labels)
         digest.update(repr((part.labels, mat, printable)).encode())
         digest.update(part.mesh.vertices)
         digest.update(part.mesh.faces)

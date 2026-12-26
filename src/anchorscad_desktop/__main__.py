@@ -9,7 +9,7 @@ from .selection import select_model
 
 def input_parser(description):
     parser = argparse.ArgumentParser(description=description)
-    parser.add_argument("filename", help="STL, 3MF or Python model file")
+    parser.add_argument("filename", help="STL, 3MF, GLB or Python model file")
     parser.add_argument("--trust-python", action="store_true",
                         help="execute trusted Python and imports with your privileges")
     parser.add_argument("--model", type=int, help="select a zero-based model index")

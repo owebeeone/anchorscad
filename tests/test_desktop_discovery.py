@@ -13,7 +13,7 @@ def load(tmp_path, source):
     return discover(path, trust_python=True)
 
 
-@pytest.mark.parametrize("suffix", ["STL", "3mf"])
+@pytest.mark.parametrize("suffix", ["STL", "3mf", "glb"])
 def test_mesh_without_cad_imports(tmp_path, suffix):
     path = tmp_path / f"part.{suffix}"
     path.write_text("raise AssertionError")
