@@ -25,6 +25,7 @@ from .worker import interpreter
 
 
 try:
+    from pyrolyze.windows import window_icon
     from ._anchor_icon import anchor_icon
 except ImportError:  # Older PyRolyze versions have no window icons.
     anchor_icon = None
@@ -36,7 +37,8 @@ class ViewerDesk(Desktop):
         self.configure_navigation(Navigation("AnchorSCAD", menu_only=True, overlay=True))
         self.pane("compare", expand=lambda layout: PaneGroup((layout, "compare"), weights=(1, 1)))
         self.pane("side", expand=lambda layout: PaneGroup((layout, "side"), weights=(7, 3)))
-        self.add(lambda k: Plugin(k.plugin("anchorscad.brand"), window_icon=anchor_icon))
+        if anchor_icon is not None:
+            self.add(lambda k: Plugin(k.plugin("anchorscad.brand"), window_mounts={window_icon: anchor_icon}))
         self.directory = state_directory(directory)
         self.owns_grok = True  # The desk created this graph and closes it on shutdown.
         self.view_tap = ViewTap()
