@@ -244,6 +244,16 @@ MODEL = LazyUnion()(
     assert [part.labels for part in scene.parts] == [("R1", "body"), ("R1", "lead"), ("board",)]
     assert {len(paths) for paths in scene.groups().values()} == {1, 2}
 
+    # Hidden parts are remembered by path, so another id must count as a change.
+    path.write_text(path.read_text().replace("power/R1", "input/R1"))
+    worker = PythonWorker(path, trust_python=True)
+    try:
+        changed = worker.scene(0, None)
+    finally:
+        worker.close()
+    assert changed.parts[0].labels == scene.parts[0].labels
+    assert changed.parts[0].path != scene.parts[0].path and changed.revision != scene.revision
+
     from pythonopenscad.materials import Material
     r1 = p.Component("power/R1", "R1")
     model = p.LazyUnion()(*[p.Cube(1).translate([2 * i, 0, 0]).setDescriptor(Material(name, component=r1))

@@ -254,6 +254,7 @@ def python_scene(doc, index, example, session):
             # Group the materials of a component, as in a 3MF file.
             part = replace(part, path=(f"component-{component.id}",) + part.path,
                            labels=(component.label or component.id,) + part.labels)
+            digest.update(component.id.encode())
         digest.update(repr((part.labels, mat, printable)).encode())
         digest.update(part.mesh.vertices)
         digest.update(part.mesh.faces)
