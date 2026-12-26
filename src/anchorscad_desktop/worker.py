@@ -57,7 +57,7 @@ def serve():
     os.dup2(2, 1)
     source = sys.stdin
     sys.stdin = open(os.devnull)
-    doc = None
+    doc = session = None
     for line in source:
         try:
             request = json.loads(line)
@@ -68,10 +68,13 @@ def serve():
                 doc._cache.pop(tuple(request["drop"]), None)
                 result = {}
             else:
+                from pythonopenscad import RenderSession
                 from .scene import python_scene
+                # The examples of one file have most shapes in common.
+                session = session or RenderSession()
                 key = request["index"], request["example"]
                 try:
-                    result = encode(python_scene(doc, *key))
+                    result = encode(python_scene(doc, *key, session))
                 except (Exception, SystemExit):
                     doc._cache.pop(key, None)
                     raise

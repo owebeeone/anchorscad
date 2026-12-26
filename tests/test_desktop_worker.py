@@ -198,3 +198,26 @@ with desktop(path, directory=base/'state', trust_python=True) as (desk, root):
 """
     subprocess.run([sys.executable, "-c", script, str(tmp_path)], timeout=45, check=True,
                    env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
+
+
+def test_scenes_of_one_file_share_shapes(tmp_path):
+    pytest.importorskip("pythonopenscad")
+    path = tmp_path / "model.py"
+    path.write_text("""import sys
+from pythonopenscad import Cube, M3dRenderer, Union
+original = M3dRenderer._cube
+def cube(*args):
+    print("BUILT", file=sys.stderr)
+    return original(*args)
+M3dRenderer._cube = cube
+PYTHONOPENSCAD_MODELS = [Union()(Cube(3)),
+    Union()(Cube(3).translate([5, 0, 0]))]
+""")
+    worker = PythonWorker(path, trust_python=True)
+    try:
+        first, second = (worker.scene(i, None) for i in range(2))
+        assert first.parts[0].mesh.vertices[:, 0].max() == 3
+        assert second.parts[0].mesh.vertices[:, 0].min() == 5
+        assert worker.output().count("BUILT") == 1
+    finally:
+        worker.close()

@@ -216,9 +216,8 @@ def load_stl(filename):
     return Scene(path, path.stem, tuple(parts), sha256(data).hexdigest())
 
 
-def python_scene(doc, index, example):
+def python_scene(doc, index, example, session):
     """Use the native Manifold region pipeline without starting a second viewer."""
-    from pythonopenscad.materials import export_regions
     from .discovery import _imports
 
     model = doc.build(index, example)
@@ -228,7 +227,7 @@ def python_scene(doc, index, example):
             from anchorscad.renderer import render
             model = render(model[0]).rendered_shape
             label += f" / {example}"
-        regions = list(export_regions(model))
+        regions = list(session.export_regions(model))
     digest = sha256()
     parts = []
     palette = {}
