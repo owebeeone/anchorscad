@@ -33,7 +33,11 @@ except ImportError:  # Older PyRolyze versions have no window icons.
 
 class ViewerDesk(Desktop):
     def __init__(self, directory, *, mcp=None):
-        super().__init__(backend="qt6", grok=Grok(REGISTRY), mcp=mcp, layout="main")
+        super().__init__(backend="qt6", grok=Grok(REGISTRY))
+        self.configure_layout("main")
+        if mcp is not None:
+            from gryth_pyrolyze.mcp import DesktopMCP
+            DesktopMCP(self, mcp)
         self.configure_navigation(Navigation("AnchorSCAD", menu_only=True, overlay=True))
         self.pane("compare", expand=lambda layout: PaneGroup((layout, "compare"), weights=(1, 1)))
         self.pane("side", expand=lambda layout: PaneGroup((layout, "side"), weights=(7, 3)))
