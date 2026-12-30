@@ -6,7 +6,7 @@ import struct
 
 import numpy as np
 
-from .scene import Material, Scene, mesh_part
+from .scene import Material, Scene, mesh_part, unit_normals
 
 _TYPES = {5120: "i1", 5121: "u1", 5122: "<i2", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
 _WIDTHS = dict(SCALAR=1, VEC2=2, VEC3=3, VEC4=4)
@@ -137,16 +137,40 @@ class _Reader:
             if len(indices) < 3:
                 continue
             colours = self.array(attributes["COLOR_0"]) if "COLOR_0" in attributes else None
-            group = groups.setdefault(primitive.get("material"), ([], [], [], [0]))
-            group[0].append(points)
-            group[1].append(_triangles(indices, mode) + group[3][0])
-            group[2].append(colours if colours is not None else np.ones((len(points), 3)))
-            group[3][0] += len(points)
-        for index, (points, faces, colours, _) in groups.items():
+            normals = self.array(attributes["NORMAL"], 3) if "NORMAL" in attributes else None
+            if normals is not None and (normals.shape != points.shape or not np.isfinite(normals).all()):
+                raise ValueError("invalid NORMAL accessor")
+            # Primitive-local indices must stay within their own attribute arrays.
+            if indices.min() < 0 or indices.max() >= len(points):
+                raise ValueError("invalid triangles: vertex index outside its primitive")
+            positions, triangles, pigments, directions, offset = groups.setdefault(
+                primitive.get("material"), ([], [], [], [], [0]))
+            positions.append(points)
+            triangles.append(_triangles(indices, mode) + offset[0])
+            pigments.append(colours if colours is not None else np.ones((len(points), 3)))
+            directions.append(normals)
+            offset[0] += len(points)
+        linear = transform[:3, :3]
+        mirrored = np.linalg.det(linear) < 0
+        normal_matrix = None
+        if any(n is not None for group in groups.values() for n in group[3]):
+            try:
+                # Normals are row vectors here, so this is inverse transpose
+                # in glTF's column-vector convention.
+                normal_matrix = np.linalg.inv(linear)
+            except np.linalg.LinAlgError:
+                pass  # A singular placement has no normal matrix.
+        for index, (points, faces, colours, normals, _) in groups.items():
             material, factor = self.material(index)
-            points = np.concatenate(points) @ transform[:3, :3].T + transform[:3, 3]
+            supplied = None
+            if normal_matrix is not None and any(n is not None for n in normals):
+                vectors = [n if n is not None else np.zeros_like(p) for p, n in zip(points, normals)]
+                supplied = unit_normals(np.concatenate(vectors) @ normal_matrix)
+                if not supplied.any():
+                    supplied = None
+            points = np.concatenate(points) @ linear.T + transform[:3, 3]
             faces = np.concatenate(faces)
-            if np.linalg.det(transform[:3, :3]) < 0:
+            if mirrored:
                 faces = faces[:, ::-1]  # A mirrored shape is inside out.
             rgb = _srgb(np.concatenate([c[:, :3] for c in colours]) * factor)
             colour, varying = "#" + rgb[0].tobytes().hex(), None
@@ -154,10 +178,8 @@ class _Reader:
                 varying = rgb
                 unique, counts = np.unique(rgb.view("V3").ravel(), return_counts=True)
                 colour = "#" + unique[counts.argmax()].tobytes().hex()
-            if faces.min() < 0:
-                raise ValueError("negative vertex index")
             part = mesh_part("", labels[-1], Material(0, material[0], material[1], colour),
-                             points, faces, printable, varying)
+                             points, faces, printable, varying, supplied)
             extra = len(groups) > 1
             self.found.append(_place(
                 part, path + ((f"material-{material[0]}",) if extra else ()),

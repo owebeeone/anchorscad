@@ -4,6 +4,7 @@ from dataclasses import asdict, dataclass, replace
 from math import cos, sin, isfinite, hypot
 import os
 from pathlib import Path
+from typing import Literal
 
 from glial import JSON, Scope, Store
 import numpy as np
@@ -76,15 +77,18 @@ class PartsState:
 
 
 DISPLAY_GROUPS = {
-    "mesh": ("wireframe", "cull", "box"),
+    "mesh": ("wireframe", "cull", "box", "normals"),
     "projection": ("perspective",),
     "axes": ("axes", "ticks", "labels", "dashed", "label_size"),
 }
 
 
+NORMALS_MODES = ("provided", "computed", "face")
+
+
 @dataclass(frozen=True)
 class Display:
-    wireframe: bool = False
+    wireframe: bool | Literal["creases", "overlay"] = False
     cull: bool = False
     perspective: bool = False
     axes: bool = False
@@ -93,6 +97,7 @@ class Display:
     dashed: bool = True
     box: int = 0
     label_size: int = 9
+    normals: str = "provided"
 
     def merge(self, source, groups):
         return replace(self, **{name: getattr(source, name) for group in groups
@@ -107,11 +112,15 @@ class Display:
 
     @classmethod
     def decode(cls, values):
-        if not isinstance(values, (tuple, list)) or len(values) not in (8, 9):
+        if not isinstance(values, (tuple, list)) or len(values) not in (8, 9, 10):
             return cls()
-        if len(values) == 9 and (type(values[8]) is not int or not 6 <= values[8] <= 32):
+        if len(values) >= 9 and (type(values[8]) is not int or not 6 <= values[8] <= 32):
             return cls()
-        if any(type(v) is not bool for v in values[:7]) or type(values[7]) is not int or values[7] not in range(3):
+        if type(values[0]) is not bool and values[0] not in ("creases", "overlay"):
+            return cls()
+        if any(type(v) is not bool for v in values[1:7]) or type(values[7]) is not int or values[7] not in range(3):
+            return cls()
+        if len(values) == 10 and values[9] not in NORMALS_MODES:
             return cls()
         return cls(*values)
 
@@ -444,8 +453,13 @@ class AssemblyView:
                 if not 6 <= updated <= 32:
                     return
                 options["label_size"] = updated
+            elif value == "wireframe":
+                options[value] = {False: True, True: "creases", "creases": "overlay", "overlay": False}[options[value]]
             elif value == "box":
                 options["box"] = (options["box"] + 1) % 3
+            elif value == "normals":
+                mode = NORMALS_MODES.index(options["normals"])
+                options["normals"] = NORMALS_MODES[(mode + 1) % len(NORMALS_MODES)]
             elif type(options.get(value)) is bool:
                 options[value] = not options[value]
             else:

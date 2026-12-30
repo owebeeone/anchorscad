@@ -18,7 +18,7 @@ class ViewTarget(BaseModel):
 
 class DisplayPatch(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    wireframe: bool | None = None
+    wireframe: bool | Literal["creases", "overlay"] | None = None
     cull: bool | None = None
     perspective: bool | None = None
     axes: bool | None = None

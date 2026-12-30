@@ -261,3 +261,37 @@ MODEL = LazyUnion()(
     p.generate_resources(model, three_mf=tmp_path / "model.3mf")
     saved = load_scene(tmp_path / "model.3mf")
     assert [part.labels[-2:] for part in saved.parts] == [("R1", "body"), ("R1", "lead")]
+
+
+def test_worker_preserves_flagged_world_normals_and_split_vertices(tmp_path):
+    import numpy as np
+
+    pytest.importorskip("pythonopenscad")
+    path = tmp_path / "mixed_normals.py"
+    path.write_text("""from manifold3d import Manifold
+from pythonopenscad import Cube, RenderSession
+
+supplied = Manifold.cube().calculate_normals().rotate((12, 24, 36)).scale((-2, 1, 3))
+missing = Manifold.cube().translate((7, 0, 0))
+RenderSession.export_regions = lambda self, model: [(None, True, supplied + missing)]
+MODEL = Cube(1)
+""")
+    worker = PythonWorker(path, trust_python=True)
+    try:
+        (part,) = worker.scene(0, None).parts
+    finally:
+        worker.close()
+    mesh = part.mesh
+    assert not mesh.normals.flags.writeable
+    supplied = mesh.vertices[:, 0] < 6
+    assert supplied.any() and not supplied.all()
+    assert not mesh.normals[~supplied].any()
+    assert len(np.unique(mesh.vertices[supplied], axis=0)) == 8
+    assert supplied.sum() == 24  # Split property vertices at the hard cube edges.
+    faces = mesh.faces[np.all(supplied[mesh.faces], axis=1)]
+    assert len(faces) == 12
+    a, b, c = (mesh.vertices[faces[:, corner]] for corner in range(3))
+    geometric = np.cross(b - a, c - a)
+    geometric /= np.linalg.norm(geometric, axis=1, keepdims=True)
+    np.testing.assert_allclose(mesh.normals[faces], np.repeat(geometric[:, None], 3, axis=1),
+                               atol=1e-6)

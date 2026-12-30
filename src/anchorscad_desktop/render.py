@@ -2,43 +2,85 @@
 import moderngl as gl
 import numpy as np
 
+from .normals import computed_normals, crease_edges
+
 VERTEX = """
 #version 330
-in vec3 position, vertex_colour;
-uniform bool use_vertex_colour;
+in vec3 position, vertex_colour, vertex_normal, sharp_edges;
+noperspective out vec3 barycentric;
+flat out vec3 sharp;
+uniform bool use_vertex_colour, use_vertex_normal;
 uniform vec3 material_colour;
 out vec3 pigment;
 uniform mat3 basis;
 uniform float inverse_distance;
 uniform vec3 centre, scale;
-out vec3 eye;
+out vec3 eye, eye_normal;
 void main() {
+    barycentric = mat3(1.0)[gl_VertexID % 3];
+    sharp = sharp_edges;
     pigment = use_vertex_colour ? vertex_colour : material_colour;
     eye = basis * (position - centre);
+    eye_normal = use_vertex_normal ? basis * vertex_normal : vec3(0.0);
     float w = 1.0 - eye.z * inverse_distance;
     gl_Position = vec4(eye * scale, w);
-    if (inverse_distance > 0.0) gl_Position.z = 0.9999 * w - 0.002;
+    if (inverse_distance > 0.0) {
+        gl_Position.z = 0.9999 * w - 0.002;
+    }
 }
 """
 
 FRAGMENT = """
 #version 330
-in vec3 eye;
+in vec3 eye, eye_normal;
 in vec3 pigment;
 uniform vec3 identity;
-uniform bool selected, lines;
+uniform bool selected, lines, overlay;
+uniform float wire_scale;
+noperspective in vec3 barycentric;
+flat in vec3 sharp;
 layout(location=0) out vec4 colour;
 layout(location=1) out vec4 pick;
 void main() {
+    pick = vec4(identity, 1.);
+    float opacity = 0.;
+    if (wire_scale > 0.) {
+        // Screen distance to each edge. Discard interiors to preserve wireframe picking.
+        vec3 dx = dFdx(barycentric), dy = dFdy(barycentric);
+        vec3 distance_px = barycentric / max(sqrt(dx*dx + dy*dy), vec3(1e-8));
+        vec3 width = mix(vec3(.42), vec3(1.05), sharp) * wire_scale;
+        vec3 coverage = clamp(width + .5 - distance_px, 0., 1.) * mix(vec3(.32), vec3(1.), sharp);
+        opacity = max(coverage.x, max(coverage.y, coverage.z));
+        if (!overlay) {
+            if (opacity < .01) {
+                discard;
+            }
+            colour = vec4(selected ? vec3(.22,.94,1.) : pigment * .67, opacity);
+            return;
+        }
+    }
     vec3 n = normalize(cross(dFdx(eye), dFdy(eye)));
+    if (dot(eye_normal, eye_normal) > 1e-12) {
+        // Match the face-normal lighting convention on back-facing triangles.
+        n = normalize(gl_FrontFacing ? eye_normal : -eye_normal);
+    }
     vec3 light = normalize(vec3(-0.45, 0.84, 0.58));
     float diffuse = max(0.0, dot(n, light));
     float rim = pow(1.0 - abs(n.z), 3.0);
     float spec = pow(max(0.,dot(n, normalize(light + vec3(0,0,1)))), 28.);
     vec3 rgb = pigment * (.56 + .52 * diffuse + .12*n.y) + .18*spec + .09*rim;
-    if (selected) rgb = mix(rgb, vec3(.22, .94, 1.), .53) + .25*rim;
+    if (selected) {
+        rgb = mix(rgb, vec3(.22, .94, 1.), .53) + .25*rim;
+    }
+    if (overlay) {
+        // Use the shaded surface itself, including vertex colours and selection.
+        // Lighten ink on dark material so the triangulation remains readable.
+        vec3 surface = clamp(rgb, 0., 1.);
+        float luminance = dot(surface, vec3(.2126, .7152, .0722));
+        vec3 ink = luminance < .22 ? mix(surface, vec3(1.), .62) : surface * .14;
+        rgb = mix(surface, ink, opacity * .90);
+    }
     colour = vec4(lines ? (selected ? vec3(.22,.94,1.) : pigment) : rgb, 1.);
-    pick = vec4(identity, 1.);
 }
 """
 
@@ -73,23 +115,58 @@ class Renderer:
                 resource.release()
             self.mesh_resources.clear()
             self.arrays = {}
+            self.computed_arrays = {}
+            self.crease_arrays = {}
             for part in scene.parts:
                 mesh = part.mesh
                 if mesh not in self.arrays:
-                    points = ctx.buffer(mesh.vertices.astype("f4").tobytes())
-                    indices = ctx.buffer(mesh.faces.astype("u4").tobytes())
-                    attributes = [(points, "3f", "position")]
-                    if mesh.colours is not None:
-                        colours = ctx.buffer(mesh.colours.tobytes())
-                        self.mesh_resources.append(colours)
-                        attributes.append((colours, "3f1", "vertex_colour"))
-                    array = ctx.vertex_array(self.program, attributes, indices)
-                    self.arrays[mesh] = array
-                    self.mesh_resources.extend((array, indices, points))
+                    self.arrays[mesh] = self.mesh_array(
+                        ctx, mesh.vertices, mesh.colours, mesh.normals, mesh.faces)
         self.scene = scene
         self.bounds = [(p.mesh.vertices.min(axis=0), p.mesh.vertices.max(axis=0))
                        for p in scene.parts]
         self.depth = max(float(abs(p.mesh.vertices).max()) for p in scene.parts)
+
+    def mesh_array(self, ctx, vertices, colours, normals, faces=None, sharp=None):
+        attributes = []
+        for values, fmt, name in ((vertices.astype("f4"), "3f", "position"),
+                                  (colours, "3f1", "vertex_colour"),
+                                  (normals, "3f", "vertex_normal"),
+                                  (sharp, "3f1", "sharp_edges")):
+            if values is not None:
+                buffer = ctx.buffer(values.tobytes())
+                self.mesh_resources.append(buffer)
+                attributes.append((buffer, fmt, name))
+        indices = None
+        if faces is not None:
+            indices = ctx.buffer(faces.astype("u4").tobytes())
+            self.mesh_resources.append(indices)
+        array = ctx.vertex_array(self.program, attributes, indices)
+        self.mesh_resources.append(array)
+        return array
+
+    def computed_array(self, ctx, mesh):
+        if mesh not in self.computed_arrays:
+            corners = mesh.faces.ravel()
+            colours = mesh.colours[corners] if mesh.colours is not None else None
+            self.computed_arrays[mesh] = self.mesh_array(
+                ctx, mesh.vertices[corners], colours, computed_normals(mesh.vertices, mesh.faces))
+        return self.computed_arrays[mesh]
+
+    def crease_array(self, ctx, mesh, mode):
+        key = mesh, mode
+        if key not in self.crease_arrays:
+            corners = mesh.faces.ravel()
+            colours = mesh.colours[corners] if mesh.colours is not None else None
+            computed = computed_normals(mesh.vertices, mesh.faces) if mode == "computed" else None
+            normals = computed
+            if mode == "provided" and mesh.normals is not None:
+                normals = mesh.normals[corners]
+            sharp = crease_edges(mesh, mode, computed=computed)
+            flags = np.repeat(sharp, 3, axis=0).astype("u1") * 255
+            self.crease_arrays[key] = self.mesh_array(
+                ctx, mesh.vertices[corners], colours, normals, sharp=flags)
+        return self.crease_arrays[key]
 
     def release_frame(self):
         if self.frame:
@@ -117,7 +194,9 @@ class Renderer:
             self.frame.clear(0, 0, 0, 0)
             ctx.enable(gl.DEPTH_TEST)
             options = state.display
-            ctx.wireframe = options.wireframe
+            creases = options.wireframe in ("creases", "overlay")
+            self.program["overlay"].value = options.wireframe == "overlay"
+            ctx.wireframe = options.wireframe is True
             if options.cull:
                 ctx.enable(gl.CULL_FACE)
             else:
@@ -125,7 +204,8 @@ class Renderer:
             camera = state.camera
             inverse = 0.8 / camera.span if options.perspective else 0.
             self.program["inverse_distance"].value = inverse
-            self.program["lines"].value = options.wireframe
+            self.program["lines"].value = ctx.wireframe
+            self.program["wire_scale"].value = self.samples if creases else 0.
             factor = 2 * min(width, height) / camera.span
             depth = 2 * (self.depth + max(map(abs, camera.target))) + 1
             self.program["basis"].write(camera.basis().T.astype("f4").tobytes())
@@ -137,9 +217,18 @@ class Renderer:
                 rgb = bytes.fromhex(part.material.colour[1:])
                 self.program["material_colour"].value = tuple(c/255 for c in rgb)
                 self.program["use_vertex_colour"].value = part.mesh.colours is not None
+                self.program["use_vertex_normal"].value = (
+                    options.normals == "computed" or
+                    (options.normals == "provided" and part.mesh.normals is not None))
                 self.program["identity"].value = tuple(c/255 for c in index.to_bytes(3, "little"))
                 self.program["selected"].value = part.path in state.selected
-                self.arrays[part.mesh].render()
+                if creases:
+                    array = self.crease_array(ctx, part.mesh, options.normals)
+                elif options.normals == "computed":
+                    array = self.computed_array(ctx, part.mesh)
+                else:
+                    array = self.arrays[part.mesh]
+                array.render()
             if options.axes or options.box:
                 self.draw_guides(state, width, height)
             return self.frame.read(components=4), size

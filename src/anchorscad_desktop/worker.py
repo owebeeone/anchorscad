@@ -26,12 +26,12 @@ def interpreter(value=None):
 
 def encode(scene):
     def buffer(array):
-        return base64.b64encode(array).decode("ascii")
+        return base64.b64encode(array).decode("ascii") if array is not None else None
 
     return dict(name=scene.name, revision=scene.revision, parts=[
         dict(path=p.path, labels=p.labels, printable=p.printable, material=vars(p.material),
              vertices=buffer(p.mesh.vertices), faces=buffer(p.mesh.faces),
-            colours=buffer(p.mesh.colours) if p.mesh.colours is not None else None) for p in scene.parts
+            colours=buffer(p.mesh.colours), normals=buffer(p.mesh.normals)) for p in scene.parts
     ])
 
 
@@ -42,12 +42,15 @@ def decode(path, data):
     from .scene import Scene, Material, mesh_part
 
     def array(value, dtype):
+        if value is None:
+            return None
         return np.frombuffer(base64.b64decode(value, validate=True), dtype=dtype).reshape(-1, 3)
 
     parts = tuple(
         replace(mesh_part(p["path"][-1], p["labels"][-1], Material(**p["material"]),
                           array(p["vertices"], np.float64), array(p["faces"], np.uint32),
-                          p["printable"], array(p["colours"], np.uint8) if p.get("colours") is not None else None),
+                          p["printable"], array(p.get("colours"), np.uint8),
+                          array(p.get("normals"), np.float32)),
                 path=tuple(p["path"]), labels=tuple(p["labels"]))
         for p in data["parts"])
     if not parts or not any(p.printable for p in parts):

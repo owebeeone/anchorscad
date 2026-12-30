@@ -98,6 +98,28 @@ def test_nested_transforms(tmp_path):
     assert mirrored.mesh.vertices[:, 0].min() == 4000
 
 
+def test_supplied_normals_with_mirrored_nonuniform_transform_and_missing_primitive(tmp_path):
+    glb = Glb(nodes=[{"mesh": 0, "scale": [-2, 3, 4], "translation": [7, 8, 9]}])
+    supplied, missing = glb.corner(), glb.corner()
+    normal = np.array([[1, 1, 1]] * 4, dtype="<f4") / np.sqrt(np.float32(3))
+    supplied["attributes"]["NORMAL"] = glb.add(normal, "VEC3")
+    glb.document["meshes"] = [{"primitives": [supplied, missing]}]
+    path = glb.write(tmp_path / "mixed.glb")
+    (part,) = load_glb(path).parts
+    normals = part.mesh.normals
+    assert not normals.flags.writeable
+    expected = np.array([-.5, -.25, 1 / 3])
+    expected /= np.linalg.norm(expected)
+    np.testing.assert_allclose(normals[:4], np.tile(expected, (4, 1)), atol=1e-6)
+    assert not normals[4:].any()
+    np.testing.assert_array_equal(part.mesh.faces[:4], FACES[:, ::-1])
+    assert volume(part.mesh) > 0
+
+    glb.document["nodes"][0]["scale"] = [0, 3, 4]
+    (part,) = load_glb(glb.write(path)).parts
+    assert part.mesh.normals is None
+
+
 def test_kicad_style_file(tmp_path):
     """One primitive per face, internal node numbers, lines, and names on the meshes."""
     glb = Glb(nodes=[{"children": [1]}, {"mesh": 0, "name": "=>[0:1:1:2]"}], scenes=[{"nodes": [0]}], scene=0,
@@ -159,3 +181,22 @@ def test_not_a_glb(tmp_path, data):
     path.write_bytes(data)
     with pytest.raises(ValueError, match="GLB"):
         load_glb(path)
+
+
+def test_computed_normals_join_split_edges_and_preserve_sharp_creases():
+    from anchorscad_desktop.normals import computed_normals
+
+    # Two triangles share positions but use separate indices, as in a flat STL
+    # or a GLB primitive with split shading attributes.
+    verts = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0],
+                      [1, 0, 0], [0, 0, 0], [0, -1, .1]], dtype=float)
+    faces = np.arange(6).reshape(2, 3)
+    shallow = computed_normals(verts, faces)
+    np.testing.assert_allclose(shallow[[0, 1]], shallow[[4, 3]], atol=1e-6)
+    assert (shallow[[0, 1], 1] > 0).all()
+    np.testing.assert_allclose(shallow[2], [0, 0, 1], atol=1e-6)
+
+    verts[-1] = [0, 0, 1]
+    sharp = computed_normals(verts, faces)
+    np.testing.assert_allclose(sharp[:3], [[0, 0, 1]] * 3, atol=1e-6)
+    np.testing.assert_allclose(sharp[3:], [[0, 1, 0]] * 3, atol=1e-6)

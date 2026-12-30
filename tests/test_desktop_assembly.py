@@ -18,7 +18,7 @@ pytest.importorskip("gryth_pyrolyze")
 from gryth_pyrolyze import Desktop
 from anchorscad_lib.threemf import Region, write_3mf
 
-from anchorscad_desktop.scene import load_scene
+from anchorscad_desktop.scene import load_scene, load_stl
 from anchorscad_desktop.view_state import AssemblyView, fit, restore
 
 SAMPLE = Path(__file__).parents[1] / "dev-docs/viewer-samples/Spindle.3mf"
@@ -43,6 +43,20 @@ def fixture(tmp_path, edit):
     with ZipFile(path, "w") as archive:
         archive.writestr("3D/3dmodel.model", etree.tostring(root))
     return load_scene(path)
+
+
+def test_stl_stored_facet_normal_and_zero_fallback(tmp_path):
+    path = tmp_path / "plate.stl"
+
+    def read(normal):
+        path.write_text(f"solid plate\nfacet normal {normal}\nouter loop\n"
+                        "vertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\n"
+                        "endloop\nendfacet\nendsolid plate\n")
+        return load_stl(path).parts[0].mesh.normals
+
+    # The stored direction is deliberately different from the geometric +Z.
+    np.testing.assert_array_equal(read("0 2 0"), [[0, 1, 0]] * 3)
+    assert read("0 0 0") is None
 
 
 def test_units_placement_repeated_instances_and_helpers(tmp_path):
@@ -570,16 +584,19 @@ def test_workspace_display_groups(workspace, tmp_path):
     d.delivery.drain()
     child = next(iter(a.children.values()))[0]
     a.command("display", "wireframe")
+    a.command("display", "normals")
     b.command("display", "axes")
     b.command("zoom", 1)
     a.command("share-display", "mesh")
     d.delivery.drain()
     assert all(v.projection().display.wireframe for v in (a, b, child))
+    assert all(v.projection().display.normals == "computed" for v in (a, b, child))
     assert b.projection().display.axes and not a.projection().display.axes
     b.command("undo")
     d.delivery.drain()
     assert not d.timeline.display_sharing.get()
     assert not b.projection().display.wireframe and a.projection().display.wireframe
+    assert b.projection().display.normals == "provided" and a.projection().display.normals == "computed"
     b.command("redo")
     child.command("display", "box")
     child.command("display", "perspective")
