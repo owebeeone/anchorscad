@@ -28,8 +28,8 @@ def encode(scene):
     def buffer(array):
         return base64.b64encode(array).decode("ascii") if array is not None else None
 
-    return dict(name=scene.name, revision=scene.revision, parts=[
-        dict(path=p.path, labels=p.labels, printable=p.printable, material=vars(p.material),
+    return dict(name=scene.name, revision=scene.revision, annotations=scene.annotations, parts=[
+        dict(path=p.path, labels=p.labels, component=p.component, printable=p.printable, material=vars(p.material),
              vertices=buffer(p.mesh.vertices), faces=buffer(p.mesh.faces),
             colours=buffer(p.mesh.colours), normals=buffer(p.mesh.normals)) for p in scene.parts
     ])
@@ -51,11 +51,11 @@ def decode(path, data):
                           array(p["vertices"], np.float64), array(p["faces"], np.uint32),
                           p["printable"], array(p.get("colours"), np.uint8),
                           array(p.get("normals"), np.float32)),
-                path=tuple(p["path"]), labels=tuple(p["labels"]))
+                path=tuple(p["path"]), labels=tuple(p["labels"]), component=p.get("component"))
         for p in data["parts"])
     if not parts or not any(p.printable for p in parts):
         raise ValueError("Expected printable solid geometry")
-    return Scene(path, data["name"], parts, data["revision"])
+    return Scene(path, data["name"], parts, data["revision"], data.get("annotations"))
 
 
 def serve():

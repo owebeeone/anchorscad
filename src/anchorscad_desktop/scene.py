@@ -33,6 +33,7 @@ class Part:
     material: Material
     mesh: Mesh
     printable: bool
+    component: str | None = None
 
 
 @dataclass(frozen=True)
@@ -41,6 +42,7 @@ class Scene:
     name: str
     parts: tuple[Part, ...]
     revision: str
+    annotations: dict | None = None
 
     def groups(self, materials=False):
         """Map tree paths to all descendant instance paths."""
@@ -114,18 +116,19 @@ def load_scene(filename):
     parts = []
     meshes = {}
 
-    def walk(items, prefix, labels, ancestors, transform, printable):
+    def walk(items, prefix, labels, ancestors, transform, printable, inherited=None):
         counts = Counter()
         for item in items:
             oid = item.objectid
             if oid in ancestors or oid not in objects:
                 raise ValueError(f"Cyclic or missing object reference: {oid}")
             obj = objects[oid]
+            component = getattr(obj, "component", None) or inherited
             counts[oid] += 1
             key = prefix + (f"{oid}.{counts[oid]}",)
             names = labels + (obj.name or f"Object {oid}",)
             if obj.components:
-                walk(obj.components.entries, key, names, ancestors | {oid}, transform, printable)
+                walk(obj.components.entries, key, names, ancestors | {oid}, transform, printable, component)
                 continue
             if obj.mesh is None:
                 raise ValueError(f"Object {oid} has no mesh or components")
@@ -142,7 +145,7 @@ def load_scene(filename):
                     raise ValueError(f"Non-finite coordinates on object {oid}")
                 points.flags.writeable = faces.flags.writeable = False
                 meshes[cache_key] = Mesh(points, faces)
-            parts.append(Part(key, names, material(obj), meshes[cache_key], printable))
+            parts.append(Part(key, names, material(obj), meshes[cache_key], printable, component))
 
     for index, item in enumerate(model.build.items):
         label = "Assembly" if item.printable != 0 else f"Helper {index}"
@@ -151,7 +154,11 @@ def load_scene(filename):
     if not any(p.printable for p in parts):
         raise ValueError("No printable geometry")
     root = objects[next(item.objectid for item in model.build.items if item.printable != 0)]
-    return Scene(path, root.name or path.stem, tuple(parts), sha256(data).hexdigest())
+    annotations = None
+    if getattr(resources, "annotations", None):
+        from anchorscad_lib.threemf import read_annotations
+        annotations = read_annotations(model)
+    return Scene(path, root.name or path.stem, tuple(parts), sha256(data).hexdigest(), annotations)
 
 
 def split_build(scene):
@@ -254,12 +261,18 @@ def python_scene(doc, index, example, session):
     with _imports(doc.path, doc._module):
         if doc.kind == "AnchorSCAD":
             from anchorscad.renderer import render
-            model = render(model[0]).rendered_shape
+            params = doc.models[index].target.get_example_params(example or "default")
+            ontology = getattr(params, "ontology", None)
+            model = render(model[0], **({"ontology": ontology} if ontology else {})).rendered_shape
             label += f" / {example}"
         regions = list(session.export_regions(model))
     digest = sha256()
     parts = []
     palette = {}
+    annotations = {}
+    descriptor = model.getDescriptor()
+    if hasattr(descriptor, "edges") and hasattr(descriptor, "nodes"):
+        annotations["ontology"] = dict(edges=descriptor.edges, nodes=descriptor.nodes)
     for i, region in enumerate(regions):
         name, printable, solid = region
         mesh = solid.to_mesh64()
@@ -284,7 +297,9 @@ def python_scene(doc, index, example, session):
         component = getattr(region, "component", None)
         if component:
             # Group the materials of a component, as in a 3MF file.
-            part = replace(part, path=(f"component-{component.id}",) + part.path,
+            annotations.setdefault("components", {})[component.id] = dict(
+                label=component.label, data=component.data)
+            part = replace(part, component=component.id, path=(f"component-{component.id}",) + part.path,
                            labels=(component.label or component.id,) + part.labels)
             digest.update(component.id.encode())
         digest.update(repr((part.labels, mat, printable)).encode())
@@ -297,4 +312,5 @@ def python_scene(doc, index, example, session):
         parts.append(part)
     if not any(p.printable for p in parts):
         raise ValueError(f"{label} produced no printable 3D solids")
-    return Scene(doc.path.resolve(), label, tuple(parts), digest.hexdigest())
+    digest.update(repr(annotations).encode())
+    return Scene(doc.path.resolve(), label, tuple(parts), digest.hexdigest(), annotations or None)

@@ -1,5 +1,7 @@
 #@pyrolyze
 """Gryth tool factories and GRIP bindings for the model viewer."""
+from dataclasses import replace
+
 from glial import JSON, Scope
 from grip_core import create_atom_value_tap as atom
 from gryth import Plugin, Tool, ToolLink
@@ -16,10 +18,31 @@ from .grips import (
     SET_OPTION, SHARING, SHARING_MENU, THEME_COLORS, TITLE, TOOLS, VIEW, VISIBILITY,
 )
 from ._explorer import CatalogPanel
+from .ontology import component_details, configure_tree
 from .widgets import display_rows, parts, viewport
 from .view_state import ViewState, PartsState
 
 BACKGROUND = "anchorscad.assembly.background"
+
+
+class PartsBinding(SurfaceBinding):
+    def attach(self, host):
+        super().attach(host)
+        configure_tree(self.widget, self.spec, True)
+
+    def update(self, spec):
+        reset = self.widget is None or self.spec.mode != spec.mode or (
+            [r.key for r in self.spec.rows] != [r.key for r in spec.rows])
+        if self.widget is not None and spec.mode == 2 and any(r.selected for r in spec.rows):
+            # CheckTree.present scrolls to every selected leaf. Defer selection
+            # until all aliases can be checked against the original viewport.
+            rows = tuple(replace(r, selected=False) if r.selected else r for r in spec.rows)
+            super().update(replace(spec, rows=rows))
+            self.spec = self.widget.spec = spec
+        else:
+            super().update(spec)
+        if self.widget is not None:
+            configure_tree(self.widget, spec, reset)
 
 
 class BackgroundPreferences:
@@ -86,7 +109,7 @@ def assembly_tab():
         inspection(owner, spec)
     else:
         mode = use_grip(GROUP)
-        spec = parts(PartsState(scene, visibility, selection), mode, command, open_tool, choose)
+        spec = parts(PartsState(scene, visibility, selection), None if mode == -1 else mode, command, open_tool, choose)
         sharing = use_grip(SHARING)
         appearance = use_grip(APPEARANCE)
         if appearance is None:
@@ -116,6 +139,10 @@ def assembly_tab():
                             Q.CQAction("Share camera with other viewers", checkable=True, checked=sharing[3],
                                        objectName="assembly.share-camera", on_triggered=lambda: command("share-camera"))
                     inspection(owner, spec)
+                    details = component_details(scene, selection or ())
+                    if details:
+                        Q.CQPlainTextEdit(objectName="assembly.component-details", readOnly=True,
+                                           plainText=details, maximumHeight=156, minimumHeight=64)
 
 
 @pyrolyze
@@ -163,10 +190,10 @@ def plugin(keys, *, desk, view, prefix, label):
             if factory is viewport and view.parent is not None:
                 view.tab_id = seed.id
                 seed.cleanup(view.release_view)
-            surface = SurfaceBinding()
+            surface = SurfaceBinding() if factory is viewport else PartsBinding()
             if factory is viewport:
                 view.surface = surface
-            grouping = view.tools if factory is viewport else atom(GROUP, initial=0)
+            grouping = view.tools if factory is viewport else atom(GROUP, initial=-1)
             local = () if factory is viewport else (
                 grouping, atom(SHARING_MENU, initial=CheckMenu(desk.host.module)))
             return (*local,

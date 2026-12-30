@@ -5,6 +5,7 @@ from functools import partial
 from pyrolyze_qt6.extensions.inspection import Action, ImageView, Outline, Row
 
 from .render import Renderer
+from .ontology import component_label, groups as ontology_groups
 
 
 def viewport(state, position, command, open_tool, set_option, background, availability, theme, title, notice=None):
@@ -47,20 +48,38 @@ def viewport(state, position, command, open_tool, set_option, background, availa
 
 def part_rows(state, grouping):
     scene = state.scene
+    if grouping == 2:
+        for key, parent, title, paths, colour in ontology_groups(scene):
+            active = paths - state.visibility.hidden
+            checked = None if active and active != paths else bool(active)
+            yield Row(key, parent, title, paths, checked, paths <= state.selected, colour, title)
+        return
     emitted = set()
     groups = scene.groups(grouping)
-    duplicates = Counter(p.labels[-1] for p in scene.parts)
+    def title(part):
+        if part.component and part.labels[-1] == 'default':
+            return component_label(scene, part.component)
+        return part.labels[-1]
+
+    duplicates = Counter(title(p) for p in scene.parts)
     seen = Counter()
     for part in scene.parts:
-        name = part.labels[-1]
+        name = title(part)
         seen[name] += 1
         label = f"{name}  ·  {seen[name]}" if duplicates[name] > 1 else name
         if grouping:
             keys = [(part.material,), (part.material, part.path)]
-            labels = (part.material.name, label)
+            material = part.material.name
+            if part.component and material == "default":
+                material = f"Default · {part.material.colour}"
+            labels = (material, label)
         else:
             keys = [part.path[:i] for i in range(1, len(part.path)+1)]
             labels = (*part.labels[:-1], label)
+            if (part.component and len(keys) > 1 and labels[-2] == name
+                    and len(groups[keys[-2]]) == 1):
+                keys.pop(-2)
+                labels = (*labels[:-2], label)
         parent = None
         for key, name in zip(keys, labels):
             if key not in emitted:
@@ -75,9 +94,15 @@ def part_rows(state, grouping):
             parent = key
 
 
+def scene_has_ontology(scene):
+    return bool((scene.annotations or {}).get('ontology') and any(p.component for p in scene.parts))
+
+
 def parts(state, grouping, command, open_tool, change_group):
+    if grouping is None:
+        grouping = 2 if scene_has_ontology(state.scene) else 0
     return Outline(
-        name="assembly", headings=("Part", "Visible"), modes=("Assembly", "Materials"),
+        name="assembly", headings=("Part", "Visible"), modes=("Assembly", "Materials", "Ontology"),
         mode=grouping, on_mode=change_group, rows=tuple(part_rows(state, grouping)),
         extra=Action("+", partial(open_tool, "extra"), tooltip="Open another Parts tab for this model"),
         on_select=partial(command, "select"),

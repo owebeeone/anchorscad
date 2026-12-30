@@ -105,6 +105,20 @@ anchorscad-desktop SpacerStack.3mf
 
 Drag files into the window or use **Tools → Open**. Each new model opens in a tab. Reopening a loaded model focuses its existing view. The viewer accepts ASCII and binary STL files and portable 3MF assemblies and GLB files, including those that KiCad exports. GLB textures are not shown, and translucent materials look solid. It does not open native `.scad` source or every slicer-specific 3MF extension.
 
+### Inspect components and connections
+
+**Tools → Parts** opens in **Ontology** when a model supplies component
+relationships. The same controls work for annotated GLB, portable 3MF and
+trusted Python models. Files without an ontology open in **Assembly**.
+
+Expand a category to inspect its components, or use its checkbox to show
+or hide the whole group. For example, expand **connector → pin header**
+to find both headers on a board. Select a component to see its properties
+and pin connections below the tree. Expand **Nets** for groups named
+`net/…`. A component can appear in several places. Hiding it through one
+group updates its visibility everywhere. Right-click a group and choose
+**Isolate** to inspect just its members.
+
 ### Inspect a 3MF assembly
 
 ```sh

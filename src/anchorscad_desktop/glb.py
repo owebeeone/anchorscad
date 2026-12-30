@@ -21,12 +21,13 @@ def load_glb(filename):
     data = path.read_bytes()
     try:
         document, body = _unpack(data)
-        name, parts = _Reader(document, body).parts()
+        reader = _Reader(document, body)
+        name, parts = reader.parts()
     except (AttributeError, IndexError, KeyError, RecursionError, TypeError, ValueError, struct.error) as exc:
         raise ValueError(f"Invalid or unsupported GLB: {exc}") from exc
     if not any(part.printable for part in parts):
         raise ValueError("The GLB file has no solid geometry to show")
-    return Scene(path, name or path.stem, parts, sha256(data).hexdigest())
+    return Scene(path, name or path.stem, parts, sha256(data).hexdigest(), reader.annotations or None)
 
 
 def _unpack(data):
@@ -87,6 +88,7 @@ class _Reader:
         self.body = body
         self.found = []
         self.visited = set()
+        self.annotations = {}
 
     def parts(self):
         scenes = self.document.get("scenes")
@@ -98,11 +100,15 @@ class _Reader:
             scene = {}
             children = {child for node in nodes for child in node.get("children", ())}
             roots = [i for i in range(len(nodes)) if i not in children]
+        extras = scene.get("extras")
+        info = extras.get("anchorscad") if isinstance(extras, dict) else None
+        if isinstance(info, dict) and isinstance(info.get("ontology"), dict):
+            self.annotations["ontology"] = info["ontology"]
         for root in roots:
             self.walk(root, (), (), _TO_VIEWER, True)
         return scene.get("name"), tuple(self.found)
 
-    def walk(self, index, path, labels, transform, printable):
+    def walk(self, index, path, labels, transform, printable, component=None):
         if index in self.visited:
             raise ValueError(f"node {index} is used twice")
         self.visited.add(index)
@@ -111,6 +117,11 @@ class _Reader:
         extras = node.get("extras")
         if isinstance(extras, dict) and extras.get("printable") is False:
             printable = False
+        ref = extras.get("component") if isinstance(extras, dict) else None
+        if isinstance(ref, str) and ref:
+            component = ref
+            self.annotations.setdefault("components", {})[ref] = dict(
+                label=extras.get("label") or node.get("name") or ref, data=extras.get("data"))
         mesh = self.document["meshes"][node["mesh"]] if "mesh" in node else {}
         name = node.get("name")
         # KiCad gives nodes internal numbers, and the names to their meshes.
@@ -119,11 +130,11 @@ class _Reader:
         if name:
             path, labels = path + (f"node-{index}",), labels + (str(name),)
         if mesh:
-            self.mesh(mesh, path, labels, transform, printable)
+            self.mesh(mesh, path, labels, transform, printable, component)
         for child in node.get("children", ()):
-            self.walk(child, path, labels, transform, printable)
+            self.walk(child, path, labels, transform, printable, component)
 
-    def mesh(self, mesh, path, labels, transform, printable):
+    def mesh(self, mesh, path, labels, transform, printable, component):
         """Make one part of each material. CAD programs write every face separately."""
         groups = {}
         for primitive in mesh["primitives"]:
@@ -183,7 +194,7 @@ class _Reader:
             extra = len(groups) > 1
             self.found.append(_place(
                 part, path + ((f"material-{material[0]}",) if extra else ()),
-                labels + ((material[1],) if extra else ())))
+                labels + ((material[1],) if extra else ()), component))
 
     def material(self, index):
         if index is None:
@@ -212,7 +223,7 @@ class _Reader:
         return values
 
 
-def _place(part, path, labels):
+def _place(part, path, labels, component):
     from dataclasses import replace
 
-    return replace(part, path=path, labels=labels)
+    return replace(part, path=path, labels=labels, component=component)
