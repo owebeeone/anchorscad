@@ -123,13 +123,16 @@ def display_tab():
     tab = use_grip(TAB)
     panel = use_grip(PANEL)
     display = use_grip(DISPLAY)
+    scene = use_grip(SCENE)
     command = use_grip(COMMAND)
     groups = use_grip(DISPLAY_SHARING)
     menu = use_grip(SHARING_MENU)
     palette = use_grip(PALETTE)
-    if tab is None or panel is None or display is None or command is None or menu is None or palette is None:
+    if (tab is None or panel is None or display is None or scene is None or command is None
+            or menu is None or palette is None):
         return
-    owner = panel.present(tab, display_rows(display, command, groups, menu, palette))
+    supplied = any(part.mesh.normals is not None for part in scene.parts)
+    owner = panel.present(tab, display_rows(display, command, groups, menu, palette, supplied))
     page: ComponentRef[[object]] = tab.desk.host.module.panel
     page(owner)
 

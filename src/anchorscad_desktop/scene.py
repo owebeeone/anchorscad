@@ -23,6 +23,7 @@ class Mesh:
     vertices: np.ndarray
     faces: np.ndarray
     colours: np.ndarray | None = None  # Packed RGB bytes per vertex, when nonuniform.
+    normals: np.ndarray | None = None  # World-frame vertex normals. Zero marks missing data.
 
 
 @dataclass(frozen=True)
@@ -173,7 +174,14 @@ def split_build(scene):
     return result
 
 
-def mesh_part(key, label, material, vertices, faces, printable=True, colours=None):
+def unit_normals(vectors):
+    vectors = np.asarray(vectors, dtype=float)
+    lengths = np.linalg.norm(vectors, axis=1, keepdims=True)
+    return np.divide(vectors, lengths, out=np.zeros_like(vectors),
+                     where=(lengths > 0) & np.isfinite(lengths))
+
+
+def mesh_part(key, label, material, vertices, faces, printable=True, colours=None, normals=None):
     vertices = np.ascontiguousarray(vertices, dtype=float)
     faces = np.ascontiguousarray(faces, dtype=np.uint32)
     if not faces.size or not np.isfinite(vertices).all() or faces.max() >= len(vertices):
@@ -184,7 +192,12 @@ def mesh_part(key, label, material, vertices, faces, printable=True, colours=Non
             raise ValueError(f"Invalid vertex colours in {label}")
         colours = np.ascontiguousarray(colours)
         colours.flags.writeable = False
-    return Part((key,), (label,), material, Mesh(vertices, faces, colours), printable)
+    if normals is not None:
+        normals = np.ascontiguousarray(normals, dtype=np.float32)
+        if normals.shape != vertices.shape or not np.isfinite(normals).all():
+            raise ValueError(f"Invalid vertex normals in {label}")
+        normals.flags.writeable = False
+    return Part((key,), (label,), material, Mesh(vertices, faces, colours, normals), printable)
 
 
 def load_stl(filename):
@@ -197,7 +210,7 @@ def load_stl(filename):
             raise ValueError("Truncated binary STL")
     try:
         with path.open("rb") as stream:
-            meshes = list(mesh.Mesh.from_multi_file(str(path), fh=stream))
+            meshes = list(mesh.Mesh.from_multi_file(str(path), fh=stream, calculate_normals=False))
     except (AssertionError, RuntimeError, ValueError, TypeError, OSError) as exc:
         raise ValueError(f"Invalid STL geometry: {exc}") from exc
     parts = []
@@ -207,11 +220,29 @@ def load_stl(filename):
         label = solid.name or path.stem
         if isinstance(label, bytes):
             label = label.decode("utf8", "replace").strip()
+        normals = unit_normals(solid.normals)
         parts.append(mesh_part(f"solid-{index}", label[:100] or path.stem,
-                               Material(-1, -1, "Unassigned", "#95A4B7"), vertices, faces))
+                               Material(-1, -1, "Unassigned", "#95A4B7"), vertices, faces,
+                               normals=np.repeat(normals, 3, axis=0) if normals.any() else None))
     if not parts:
         raise ValueError("STL has no triangles")
     return Scene(path, path.stem, tuple(parts), sha256(data).hexdigest())
+
+
+def _manifold_normals(mesh):
+    if mesh.vert_properties.shape[1] < 6 or not hasattr(mesh, "has_normals"):
+        return None
+    normals = None
+    for run, (start, end) in enumerate(zip(mesh.run_index[:-1], mesh.run_index[1:])):
+        if start == end or not mesh.has_normals(run):
+            continue
+        if normals is None:
+            normals = np.zeros((len(mesh.vert_properties), 3), dtype=np.float32)
+        # Run offsets count corners. Flagged and unflagged runs use separate
+        # property vertices. The normal slots are already in world coordinates.
+        vertices = mesh.tri_verts[int(start) // 3:int(end) // 3]
+        normals[vertices] = mesh.vert_properties[vertices, 3:6]
+    return normals
 
 
 def python_scene(doc, index, example, session):
@@ -248,7 +279,8 @@ def python_scene(doc, index, example, session):
         title = name or model.getMetadataName() or label
         identity = name or "Unassigned", colour, printable
         mat = Material(0, palette.setdefault(identity, len(palette)), identity[0], colour)
-        part = mesh_part(f"region-{i}", str(title), mat, values[:, :3], mesh.tri_verts, printable, colours)
+        part = mesh_part(f"region-{i}", str(title), mat, values[:, :3], mesh.tri_verts,
+                         printable, colours, _manifold_normals(mesh))
         component = getattr(region, "component", None)
         if component:
             # Group the materials of a component, as in a 3MF file.
@@ -260,6 +292,8 @@ def python_scene(doc, index, example, session):
         digest.update(part.mesh.faces)
         if colours is not None:
             digest.update(colours)
+        if part.mesh.normals is not None:
+            digest.update(part.mesh.normals)
         parts.append(part)
     if not any(p.printable for p in parts):
         raise ValueError(f"{label} produced no printable 3D solids")

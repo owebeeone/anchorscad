@@ -86,6 +86,7 @@ def smoke(directory, mode):
             if mode == "restore":
                 assert set(desk.timeline.display_sharing.get()) == {"mesh", "projection", "axes"}
                 assert canvas.state.display.axes and canvas.state.display.label_size == 10
+                assert canvas.state.display.normals == "face"
                 assert len(canvas.state.visibility.hidden) == 6
                 assert canvas.state.camera != fit(scene, set())
                 assert not desk.timeline.availability.get()[0]
@@ -573,14 +574,45 @@ def smoke(directory, mode):
             assert "(3)" in sharing.text()
             popup.close()
             yield
+            normals = widget(QPushButton, "assembly.normals")
+            assert normals.text() == "Normals - Provided normals (using face normals)"
+            for normals_mode, label in (("computed", "Computed normals"), ("face", "Face normals"),
+                                ("provided", "Provided normals (using face normals)")):
+                normals.click()
+                yield
+                assert canvas.state.display.normals == normals_mode
+                assert normals.text() == "Normals - " + label
+            canvas.command("undo")
+            yield
+            assert canvas.state.display.normals == "face"
+            canvas.command("undo")
+            yield
+            assert canvas.state.display.normals == "computed"
+            canvas.command("redo")
+            yield
+            assert canvas.state.display.normals == "face"
             wire = widget(QPushButton, "assembly.wireframe")
             assert wire.y() - sharing.geometry().bottom() < 2 * wire.sizeHint().height() + 18
             assert "triangle edges" in wire.toolTip()
             wire.click()
             yield
-            assert canvas.state.display.wireframe
+            assert canvas.state.display.wireframe is True
+            assert "matching normals" in widget(QPushButton, "assembly.wireframe").toolTip()
+            click("wireframe")
+            yield
+            assert canvas.state.display.wireframe == "creases"
+            assert "shaded surfaces" in widget(QPushButton, "assembly.wireframe").toolTip()
+            click("wireframe")
+            yield
+            assert canvas.state.display.wireframe == "overlay"
             assert "solid surfaces" in widget(QPushButton, "assembly.wireframe").toolTip()
+            click("wireframe")
+            yield
+            assert not canvas.state.display.wireframe
             canvas.command("undo")
+            yield
+            assert canvas.state.display.wireframe == "overlay"
+            canvas.command("redo")
             yield
             assert not canvas.state.display.wireframe
             for current, target in (("Orthographic", "perspective"), ("Perspective", "orthographic")):
@@ -770,5 +802,56 @@ MODEL = p.Union()(p.Color([1,0,0])(p.Cube(8)),
         updated = build([0, 1, 0])
         assert scene.revision != updated.revision
         assert channels(updated) == {0, 1}
+    finally:
+        renderer.close()
+
+
+
+def test_lit_normals_modes_at_a_shallow_crease_and_missing_normals():
+    from dataclasses import replace
+
+    import numpy as np
+    import pytest
+
+    for module in ("moderngl", "glial", "yidl_undoable"):
+        pytest.importorskip(module)
+    from anchorscad_desktop.render import Renderer
+    from anchorscad_desktop.scene import Material, Scene, mesh_part
+    from anchorscad_desktop.view_state import CameraState, ViewState, VisibilityState
+
+    # Two adjoining panels with opposite 6-degree slopes and shared supplied normals.
+    # The isolated triangle has no supplied normals, even in Supplied normals mode.
+    vertices = [[-1, -1, 0], [0, -1, .1], [1, -1, 0],
+                [-1,  0, 0], [0,  0, .1], [1,  0, 0],
+                [-1, .25, 0], [1, .25, 0], [0, 1, .2]]
+    faces = [[0, 1, 4], [0, 4, 3], [1, 2, 5], [1, 5, 4], [6, 7, 8]]
+    part = mesh_part("plate", "plate", Material(1, 0, "white", "#aaaaaa"), vertices, faces,
+                     normals=[[0, 0, 1]] * 6 + [[0, 0, 0]] * 3)
+    scene = Scene(Path("plate.glb"), "plate", (part,), "test")
+    camera = CameraState((0, 0, 0), 3, tuple(map(tuple, np.eye(3))))
+    state = ViewState(scene, camera, VisibilityState(frozenset()))
+    renderer = Renderer(scene)
+
+    def draw(mode):
+        pixels, (width, height) = renderer.render(
+            replace(state, display=replace(state.display, normals=mode)), 120, 120)
+        return np.frombuffer(pixels, np.uint8).reshape(height, width, 4)
+
+    try:
+        provided = draw("provided")
+        assert renderer.pick(40, 80) == (part.path,)
+        flat = draw("face")
+        computed = draw("computed")
+        assert renderer.pick(40, 80) == (part.path,)
+        np.testing.assert_array_equal(provided[80, 80], provided[80, 160])
+        assert abs(int(flat[80, 80, 0]) - int(flat[80, 160, 0])) > 5
+        np.testing.assert_array_equal(flat[80, 80], flat[66, 93])
+        assert flat[160, 120, 3] == 255
+        np.testing.assert_array_equal(flat[150:], provided[150:])
+        np.testing.assert_array_equal(flat[150:], computed[150:])
+        assert np.any(computed[66:110, 70:170] != provided[66:110, 70:170])
+        assert np.any(computed[66:110, 70:170] != flat[66:110, 70:170])
+        assert renderer.pick(40, 80) == (part.path,)
+        np.testing.assert_array_equal(computed, draw("computed"))
     finally:
         renderer.close()

@@ -87,7 +87,7 @@ def parts(state, grouping, command, open_tool, change_group):
     )
 
 
-def display_rows(display, command, groups, menu, palette):
+def display_rows(display, command, groups, menu, palette, supplied):
     """Describe Viewer Settings using the same page controls as Models and Settings."""
     from gryth_pyrolyze.shell import Item, MenuAction, PanelControl
 
@@ -109,6 +109,14 @@ def display_rows(display, command, groups, menu, palette):
     label_tip = "Hide numeric labels" if display.labels else "Show numeric labels along the axes"
     if not (display.axes and display.ticks):
         label_tip = "Enable axes and tick marks to use numeric labels"
+    normals = display.normals.capitalize() + " normals"
+    if display.normals == "provided" and not supplied:
+        normals += " (using face normals)"
+    next_normals = {
+        "provided": "Compute normals from the mesh, preserving sharp edges",
+        "computed": "Use one normal per triangle for all surfaces",
+        "face": "Use provided normals where available",
+    }
     return [
         PanelControl("display-sharing", "button", f"Sharing ({len(groups)})  ▾" if groups else "Sharing  ▾",
                      partial(menu.popup, palette), object_name="assembly.display-sharing",
@@ -116,10 +124,15 @@ def display_rows(display, command, groups, menu, palette):
                      tooltip="Share settings with all viewers in this workspace",
                      on_mount=menu.attach, on_unmount=menu.detach, menu_actions=actions),
         Item("mesh", "heading", "Mesh"),
-        toggle("wireframe", "Wireframe", display.wireframe,
-               "Show solid surfaces", "Show triangle edges as wireframe"),
+        button("wireframe", "Wireframe - " + {
+            False: "Off", True: "On", "creases": "Creases", "overlay": "Overlay"}[display.wireframe],
+               {False: "Show triangle edges as wireframe",
+                True: "Emphasize creases and dim edges with matching normals",
+                "creases": "Overlay triangle edges and creases on shaded surfaces",
+                "overlay": "Show solid surfaces"}[display.wireframe]),
         toggle("cull", "Cull back faces", display.cull,
                "Show both sides of each triangle", "Hide back-facing triangles"),
+        button("normals", "Normals - " + normals, next_normals[display.normals]),
         button("box", "Bounding box - " + ("Off", "Wireframe", "Solid")[display.box],
                ("Show a wireframe bounding box", "Show a solid bounding box", "Hide the bounding box")[display.box]),
         Item("camera", "heading", "Camera"),
