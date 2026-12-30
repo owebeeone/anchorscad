@@ -143,15 +143,16 @@ wheels = [
 
 [[package]]
 name = "anchorscad-linear"
-version = "0.1.1"
+version = "0.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anchorscad-test-tools" },
     { name = "numpy" },
+    { name = "transforms3d" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/75/1c/993e219c23e36e83b5b67cbfe6086352413d2889d6bfeba249e86256f60a/anchorscad_linear-0.1.1.tar.gz", hash = "sha256:075bec6bca4ba4d888614b6769cf686cd5ab60a22c2d360f2794697bc94a858a", size = 26916, upload-time = "2025-05-19T23:53:10.359Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/90/87/1be5d80e5f4d2b51d291b4962cca0611d459ebf1120c0491e9acc75909a6/anchorscad_linear-0.2.0.tar.gz", hash = "sha256:e711ee3e6cabc28798c307adfbcaf1de7a026eff8fef33a27a1be3df5f9b3302", size = 40271, upload-time = "2026-12-30T07:58:53.655Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ef/71/6874e99714ca63b8e2c386d4dafecde7a7b7f16487fc61845bf531c6b446/anchorscad_linear-0.1.1-py3-none-any.whl", hash = "sha256:304c3cc8c42c1eec6794589717007d1364832f5449533acd1ea409d303d52eab", size = 22884, upload-time = "2025-05-19T23:53:08.599Z" },
+    { url = "https://files.pythonhosted.org/packages/ff/b0/c8e8d6bc474a27f2d774b226ce1e393c1a0f6e24e905799de76b69501b4c/anchorscad_linear-0.2.0-py3-none-any.whl", hash = "sha256:da84302c14d302733522fc7bc62ae9d25107ae986b99eda3e0c302e537924a43", size = 29010, upload-time = "2026-12-30T07:58:52.432Z" },
 ]
 
 [[package]]
@@ -2380,6 +2381,18 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/2b/ae/c1b22d4524b0e10da2f29a176fb2890386f7bd1f63aacf186444873a88a0/tornado-6.4.2-cp38-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:932d195ca9015956fa502c6b56af9eb06106140d844a335590c1ec7f5277d10c", size = 437261, upload-time = "2024-11-22T03:06:32.458Z" },
     { url = "https://files.pythonhosted.org/packages/b5/25/36dbd49ab6d179bcfc4c6c093a51795a4f3bed380543a8242ac3517a1751/tornado-6.4.2-cp38-abi3-win32.whl", hash = "sha256:2876cef82e6c5978fde1e0d5b1f919d756968d5b4282418f3146b79b58556482", size = 438463, upload-time = "2024-11-22T03:06:34.71Z" },
     { url = "https://files.pythonhosted.org/packages/61/cc/58b1adeb1bb46228442081e746fcdbc4540905c87e8add7c277540934edb/tornado-6.4.2-cp38-abi3-win_amd64.whl", hash = "sha256:908b71bf3ff37d81073356a5fadcc660eb10c1476ee6e2725588626ce7e5ca38", size = 438907, upload-time = "2024-11-22T03:06:36.71Z" },
+]
+
+[[package]]
+name = "transforms3d"
+version = "0.4.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/d5/1e/626c2d87c29a35fadc8de5624f4302e1ee56cff380d282d62cb3780e6620/transforms3d-0.4.2.tar.gz", hash = "sha256:e8b5df30eaedbee556e81c6938e55aab5365894e47d0a17615d7db7fd2393680", size = 1368797, upload-time = "2024-06-17T11:43:33.231Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/61/7a/f38385f1b2d5f54221baf1db3d6371dc6eef8041d95abff39576c694e9d9/transforms3d-0.4.2-py3-none-any.whl", hash = "sha256:1c70399d9e9473ecc23311fd947f727f7c69ed0b063244828c383aa1aefa5941", size = 1376759, upload-time = "2024-06-20T11:09:19.43Z" },
 ]
 
 [[package]]
