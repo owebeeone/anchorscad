@@ -1,6 +1,6 @@
 """One logical assembly view. UI commands enter via GRIP and history returns via Gryth."""
 from collections import Counter
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, astuple, dataclass, replace
 from math import cos, sin, isfinite, hypot
 import os
 from pathlib import Path
@@ -10,6 +10,7 @@ from glial import JSON, Scope, Store
 import numpy as np
 from yidl_undoable import UndoRedoManager, managed, subscribe, undoable
 
+from .lighting import Lighting
 from .scene import Scene
 
 Instance = tuple[str, ...]
@@ -98,13 +99,14 @@ class Display:
     box: int = 0
     label_size: int = 9
     normals: str = "provided"
+    lighting: Lighting = Lighting()
 
     def merge(self, source, groups):
         return replace(self, **{name: getattr(source, name) for group in groups
                                 for name in DISPLAY_GROUPS[group]})
 
     def encode(self):
-        return tuple(asdict(self).values())
+        return astuple(self)
 
     @property
     def labels_visible(self):
@@ -112,7 +114,7 @@ class Display:
 
     @classmethod
     def decode(cls, values):
-        if not isinstance(values, (tuple, list)) or len(values) not in (8, 9, 10):
+        if not isinstance(values, (tuple, list)) or len(values) not in (8, 9, 10, 11):
             return cls()
         if len(values) >= 9 and (type(values[8]) is not int or not 6 <= values[8] <= 32):
             return cls()
@@ -120,8 +122,10 @@ class Display:
             return cls()
         if any(type(v) is not bool for v in values[1:7]) or type(values[7]) is not int or values[7] not in range(3):
             return cls()
-        if len(values) == 10 and values[9] not in NORMALS_MODES:
+        if len(values) >= 10 and values[9] not in NORMALS_MODES:
             return cls()
+        if len(values) == 11:
+            return cls(*values[:10], lighting=Lighting.decode(values[10]))
         return cls(*values)
 
 
@@ -347,7 +351,10 @@ class AssemblyView:
                 view.paths = frozenset(p.path for p in scene.parts)
                 publish(view.scene_tap, scene)
         if "display" in event.changed_fields:
-            publish(self.display_tap, Display.decode(self.record.display))
+            # Queued notifications from an earlier setting must not overwrite
+            # a newer slider preview before the history timer commits it.
+            if not self.timeline or not self.timeline.previewing_light(self):
+                publish(self.display_tap, Display.decode(self.record.display))
             if not self.timeline or not self.timeline.root.display_groups:
                 self.focus_on_navigation(event)
         if "views" in event.changed_fields:
@@ -422,6 +429,8 @@ class AssemblyView:
             return
         timeline = self.timeline
         if timeline:
+            if name == "lighting" and value[0] in ("brightness", "ambient", "intensity", "azimuth", "elevation"):
+                return timeline.preview_light(self, *value)
             if name == "begin-drag":
                 return timeline.begin(self, "drag")
             if name == "end-drag":
@@ -446,8 +455,11 @@ class AssemblyView:
                     if timeline:
                         timeline.apply_display(record, timeline.root.display_groups, edited=True)
             return
+        if name == "lighting":
+            display = Display.decode(record.display)
+            return self.command("set-display", replace(display, lighting=display.lighting.edit(*value)))
         if name == "display":
-            options = asdict(Display.decode(record.display))
+            options = vars(Display.decode(record.display)).copy()
             if value in ("larger", "smaller"):
                 updated = options["label_size"] + (1 if value == "larger" else -1)
                 if not 6 <= updated <= 32:
@@ -529,7 +541,7 @@ class AssemblyView:
         counts = Counter(p.labels for p in self.scene.parts)
         self.store.write(self.address, JSON, {
             "tools": list(self.tools.get()),
-            "display": list(self.record.current.display) if self.record.present else list(asdict(self.display_tap.get()).values()),
+            "display": list(self.record.current.display) if self.record.present else list(self.display_tap.get().encode()),
             "revision": self.scene.revision, "camera": asdict(camera),
             "hidden": [list(k) for k in sorted(hidden)],
             "unique_hidden": [list(p.labels) for p in self.scene.parts

@@ -130,7 +130,9 @@ The spindle has 11 parts in six materials. Try removing the retainer from view t
 1. Expand **Tools** and choose **Parts**. Click **Retainer** to highlight it in the model.
 2. Clear its checkbox to hide it. Right-click **Bearing** and choose **Isolate** to see just the bearing.
 3. Choose **Restore all** in **Tools** to bring the assembly back. Switch the Parts selector from **Assembly** to **Materials** to select related parts together.
-4. Choose **PNG** to save the view with the current background and without the tabs, labels or palette.
+4. Choose **Lighting** in **Tools** to adjust brightness, ambient colour and up to four directional lights for this view. Use **Solo** to inspect a light by itself and **Unsolo** to restore the mix. Azimuth and elevation are relative to the camera.
+5. Pick a background colour or choose **Theme** to follow the viewer theme. **Reset lights** leaves the background alone.
+6. Choose **PNG** to save the view with the current background and without the tabs, labels or palette.
 
 ![AnchorSCAD showing a spindle assembly with the retainer highlighted in the 3D view and selected in the Parts tree](https://raw.githubusercontent.com/owebeeone/anchorscad/main/docs/images/desktop-spindle.png)
 

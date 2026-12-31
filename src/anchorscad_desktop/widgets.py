@@ -22,6 +22,7 @@ def viewport(state, position, command, open_tool, set_option, background, availa
         Action("Models", partial(open_tool, "anchorscad.explorer")),
         Action("Parts", partial(open_tool, "parts")),
         Action("Viewer Settings", partial(open_tool, "display")),
+        Action("Lighting", partial(open_tool, "lighting")),
         Action("Fit", partial(command, "fit")),
         Action("Restore all", partial(command, "restore")),
         Action("PNG", None),
@@ -41,7 +42,7 @@ def viewport(state, position, command, open_tool, set_option, background, availa
     return ImageView(
         name="assembly", state=state, renderer=partial(Renderer, state.scene), command=viewport_command,
         actions=actions, position=position, on_position=set_option, theme=theme,
-        background=background, title=caption if overlay else feedback or caption, **overlay,
+        background=state.display.lighting.background or background, title=caption if overlay else feedback or caption, **overlay,
         message="" if count else "All parts hidden · Restore all", filename=state.scene.file.stem + ".png",
     )
 

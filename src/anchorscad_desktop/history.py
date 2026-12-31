@@ -52,6 +52,7 @@ class Timeline:
         self.closed = False
         self.ready = False
         self.gesture = None
+        self.light_preview = None
         self.timer = single_shot(self.flush)
         self.subscriptions = []
 
@@ -143,8 +144,9 @@ class Timeline:
     def apply_display(self, source, groups, *, edited=False):
         """Copy just the linked fields inside the caller's undo transaction."""
         display = Display.decode(source.display)
-        # Linking adopts only the newly linked group. An edit remembers the whole view.
-        defaults = display if edited else Display.decode(self.root.global_display).merge(display, groups)
+        # Lighting and background belong to this view, even when mesh or axes are linked.
+        shared = Display.decode(self.root.global_display)
+        defaults = replace(display, lighting=shared.lighting) if edited else shared.merge(display, groups)
         if defaults.encode() != self.root.global_display:
             self.root.global_display = defaults.encode()
         if not groups:
@@ -176,7 +178,26 @@ class Timeline:
     def previewing(self, view):
         return self.gesture is not None and self.gesture[0] is view
 
+    def previewing_light(self, view):
+        return self.light_preview is not None and self.light_preview[0] is view
+
+    def preview_light(self, view, field, index, value):
+        # Group a burst from one slider into one undo step, like wheel zoom.
+        key = (view, field, index)
+        if self.light_preview != key:
+            self.flush()
+            self.light_preview = key
+        display = Display.decode(view.record.display)
+        publish(view.display_tap, replace(display, lighting=display.lighting.edit(field, index, value)))
+        self.timer.start(220)
+
     def flush(self):
+        if self.light_preview:
+            self.timer.stop()
+            view, _, _ = self.light_preview
+            self.light_preview = None
+            if not view.closed and view.record.present:
+                view.command("set-display", view.display_tap.get())
         if self.gesture:
             self.timer.stop()
             view, _ = self.gesture
@@ -212,7 +233,7 @@ class Timeline:
 
     def resize(self, limit):
         """Caller confirms any loss. Save before irreversibly trimming the live manager."""
-        if self.closed or self.gesture or self.manager.active_transaction_for() is not None:
+        if self.closed or self.gesture or self.light_preview or self.manager.active_transaction_for() is not None:
             raise RuntimeError("Finish the current edit before applying a history limit.")
         if limit is not None and (type(limit) is not int or limit < 0):
             raise ValueError("Expected a non-negative step count or unlimited history.")

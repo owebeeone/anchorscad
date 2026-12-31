@@ -9,6 +9,10 @@ def test_assembly_viewport(tmp_path):
     run_viewport(tmp_path, "exercise", "restore")
 
 
+def test_lighting_panel(tmp_path):
+    run_viewport(tmp_path, "lighting", "light-restore")
+
+
 def test_camera_navigation(tmp_path):
     run_viewport(tmp_path, "navigation")
 
@@ -72,6 +76,66 @@ def smoke(directory, mode):
                 assert canvas.show_title
                 click("tools")
             yield
+            if mode == "lighting":
+                from PySide6.QtWidgets import QSlider
+                from anchorscad_desktop.lighting import Lighting
+                click("lighting")
+                yield
+                if hasattr(desk.host.module.Surface, "supports_slider"):
+                    slider = widget(QSlider, "desktop.light-0-brightness")
+                    for v in (52, 60, 65):
+                        slider.setValue(v)
+                    yield
+                    assert canvas.state.display.lighting.brightness == 75
+                    desk.timeline.navigate("undo")
+                    yield
+                    assert canvas.state.display.lighting.brightness == 100
+                    desk.timeline.navigate("redo")
+                    yield
+                    assert canvas.state.display.lighting.brightness == 75
+                click("add-light")
+                yield
+                assert len(canvas.state.display.lighting.lamps) == 2
+                with patch("anchorscad_desktop.light_panel.pick_color", return_value="#5522aa"):
+                    click("light-2-colour:pick")
+                    yield
+                    click("light-0-background:pick")
+                    yield
+                assert canvas.state.display.lighting.lamps[1].colour == "#5522aa"
+                assert canvas.background == "#5522aa"
+                click("light-2-colour-solo")
+                yield
+                assert canvas.state.display.lighting.solo == 2
+                click("remove-light-2")
+                yield
+                assert not canvas.state.display.lighting.solo
+                click("reset-lights")
+                yield
+                assert canvas.state.display.lighting == Lighting(background="#5522aa")
+                click("light-0-background-theme")
+                yield
+                assert canvas.state.display.lighting == Lighting()
+                assert canvas.background != "#5522aa"
+                canvas.command("lighting", ("background", 0, "#234567"))
+                canvas.command("lighting", ("azimuth", 1, 60))
+                yield
+                path = str(directory / "lit.png")
+                with patch.object(QFileDialog, "getSaveFileName", return_value=(path, "")):
+                    canvas.save_png()
+                assert QImage(path).pixelColor(0, 0).name() == "#234567"
+                click("new-view")
+                yield
+                other = next(w for w in QApplication.allWidgets()
+                             if isinstance(w, Canvas) and w.isVisible() and w is not canvas)
+                assert other.state.display.lighting == canvas.state.display.lighting
+                other.command("lighting", ("background", 0, "#ffffff"))
+                yield
+                assert other.background == "#ffffff" and canvas.background == "#234567"
+                return
+            if mode == "light-restore":
+                assert canvas.state.display.lighting.lamps[0].azimuth == 60
+                assert canvas.background == "#234567"
+                return
             if mode == "navigation":
                 yield from navigation_steps(canvas, canvas.rect().center())
                 return

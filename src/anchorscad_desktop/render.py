@@ -36,7 +36,9 @@ in vec3 eye, eye_normal;
 in vec3 pigment;
 uniform vec3 identity;
 uniform bool selected, lines, overlay;
-uniform float wire_scale;
+uniform float wire_scale, brightness;
+uniform int lamp_count;
+uniform vec3 ambient, directions[4], light_colours[4];
 noperspective in vec3 barycentric;
 flat in vec3 sharp;
 layout(location=0) out vec4 colour;
@@ -64,11 +66,16 @@ void main() {
         // Match the face-normal lighting convention on back-facing triangles.
         n = normalize(gl_FrontFacing ? eye_normal : -eye_normal);
     }
-    vec3 light = normalize(vec3(-0.45, 0.84, 0.58));
-    float diffuse = max(0.0, dot(n, light));
     float rim = pow(1.0 - abs(n.z), 3.0);
-    float spec = pow(max(0.,dot(n, normalize(light + vec3(0,0,1)))), 28.);
-    vec3 rgb = pigment * (.56 + .52 * diffuse + .12*n.y) + .18*spec + .09*rim;
+    vec3 rgb = ambient * (pigment * (.56 + .12*n.y) + .09*rim);
+    for (int i = 0; i < lamp_count; ++i) {
+        vec3 light = normalize(directions[i]);
+        float diffuse = max(0.0, dot(n, light));
+        vec3 halfway = light + vec3(0,0,1);
+        float spec = length(halfway) > 1e-5 ? pow(max(0.,dot(n,normalize(halfway))),28.) : 0.;
+        rgb += light_colours[i] * (pigment * .52 * diffuse + .18*spec);
+    }
+    rgb *= brightness;
     if (selected) {
         rgb = mix(rgb, vec3(.22, .94, 1.), .53) + .25*rim;
     }
@@ -194,6 +201,7 @@ class Renderer:
             self.frame.clear(0, 0, 0, 0)
             ctx.enable(gl.DEPTH_TEST)
             options = state.display
+            options.lighting.apply(self.program)
             creases = options.wireframe in ("creases", "overlay")
             self.program["overlay"].value = options.wireframe == "overlay"
             ctx.wireframe = options.wireframe is True

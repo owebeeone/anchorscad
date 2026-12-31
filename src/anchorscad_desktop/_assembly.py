@@ -18,6 +18,7 @@ from .grips import (
     SET_OPTION, SHARING, SHARING_MENU, THEME_COLORS, TITLE, TOOLS, VIEW, VISIBILITY,
 )
 from ._explorer import CatalogPanel
+from .light_panel import light_rows
 from .ontology import component_details, configure_tree
 from .widgets import display_rows, parts, viewport
 from .view_state import ViewState, PartsState
@@ -164,10 +165,24 @@ def display_tab():
     page(owner)
 
 
+@pyrolyze
+def lighting_tab():
+    tab = use_grip(TAB)
+    panel = use_grip(PANEL)
+    display = use_grip(DISPLAY)
+    command = use_grip(COMMAND)
+    colors = use_grip(THEME_COLORS)
+    if tab is None or panel is None or display is None or command is None or colors is None:
+        return
+    owner = panel.present(tab, light_rows(tab, display.lighting, command, colors[BACKGROUND]))
+    page: ComponentRef[[object]] = tab.desk.host.module.panel
+    page(owner)
+
+
 def plugin(keys, *, desk, view, prefix, label):
     def navigate(name):
-        if name == "display":
-            return desk.open(ToolLink(prefix + ".display"))
+        if name in ("display", "lighting"):
+            return desk.open(ToolLink(prefix + "." + name))
         if name == "reload":
             return desk.manage("request-reload", view.scene.file)
         if name == "new-view":
@@ -182,7 +197,7 @@ def plugin(keys, *, desk, view, prefix, label):
 
     def tool(title, factory, role):
         def seeds(seed):
-            if factory is display_tab:
+            if factory in (display_tab, lighting_tab):
                 return (atom(VIEW, initial=view.channel),
                         atom(COMMAND, initial=seed.guard(view.command)),
                         atom(PANEL, initial=CatalogPanel()),
@@ -203,11 +218,12 @@ def plugin(keys, *, desk, view, prefix, label):
                     atom(SET_OPTION, initial=seed.guard(grouping.set)),
                     atom(MOUNT, initial=surface),
                     atom(COMMAND, initial=seed.guard(view.command)))
-        return Tool(title, views={"qt6": display_tab if factory is display_tab else assembly_tab}, role=role, tab_taps=seeds)
+        return Tool(title, views={"qt6": factory if factory in (display_tab, lighting_tab) else assembly_tab}, role=role, tab_taps=seeds)
 
     number = view.record.number if view.parent is not None else 1
     marker = chr(0x245F + number) if number <= 20 else f"[{number}]"
     return Plugin(keys.plugin(prefix),
                   tools={prefix + ".viewport": tool(f"{marker} {label}", viewport, "browser"),
+                         prefix + ".lighting": tool(f"{marker} Lighting / {label}", lighting_tab, "crew"),
                          prefix + ".display": tool(f"{marker} Viewer Settings / {label}", display_tab, "crew"),
                          prefix + ".parts": tool(f"{marker} Parts / {label}", parts, "crew")})
