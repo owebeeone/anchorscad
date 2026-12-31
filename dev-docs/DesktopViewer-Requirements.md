@@ -10,9 +10,8 @@ scene contracts and staged delivery.
 - **Settled** — Target Python 3.12+ for the next AnchorSCAD release. Keep
   `anchorscad_models` and its import paths. Keep `anchorscad-core` independently
   installable and free of desktop dependencies.
-- **Proposed** — Ship the desktop with the existing AnchorSCAD product via
-  `anchorscad[desktop]`. Use one command, `anchorscad <filename>`. Confirm the
-  extra name, launcher and Python model discovery rules during prototyping.
+- **Settled** — Ship the desktop viewer and MCP support with `anchorscad`.
+  Launch the viewer with `anchorscad-desktop <filename>`. MCP starts disabled.
 
 ## Mandatory GRIP-only application architecture
 

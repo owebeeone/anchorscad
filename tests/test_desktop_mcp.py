@@ -213,6 +213,8 @@ with desktop(Path(sys.argv[2]), directory=directory, discovery_dir=folder,
              instance_name="Workshop A") as (desk, root):
     def steps():
         yield
+        assert not desk.mcp.enabled and desk.mcp.worker is None
+        assert not list(registry.discover(folder))
         desk.settings()
         yield
         yield

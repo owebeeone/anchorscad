@@ -2,23 +2,21 @@
 
 AnchorSCAD is a Python library for parametric 3D modelling. Define reusable shapes, cut holes and assemble parts using named **anchors**. Attach a seal to the top of a sleeve, for example, and the seal moves with the sleeve when you change its height.
 
-Generate STL, multi-material 3MF or OpenSCAD source from Python. The optional desktop viewer lets you inspect the result, explore individual parts and compare designs.
+Generate STL, multi-material 3MF or OpenSCAD source from Python. The desktop viewer lets you inspect the result, explore individual parts and compare designs.
 
 ## Install
 
 Use **Python 3.12 or newer**. Create a virtual environment with `python -m venv .venv` and activate it with `.venv\Scripts\Activate.ps1` in Windows PowerShell or `source .venv/bin/activate` in Bash or Zsh.
 
-Install the modelling API, model library and command-line inspector from PyPI.
+Install the desktop viewer, MCP support, modelling API, model library and command-line inspector from PyPI.
 
 ```sh
 python -m pip install anchorscad
 ```
 
-To include the desktop viewer, use the desktop extra. It requires a graphical session and **OpenGL 3.3**.
+The viewer requires a graphical session and **OpenGL 3.3**. Open a model with `anchorscad-desktop model.3mf`.
 
-```sh
-python -m pip install "anchorscad[desktop]"
-```
+**MCP is off by default.** To connect an AI client, open **Settings → Model Context Protocol** and select **Enable MCP for this viewer**. See the [MCP setup guide](https://github.com/owebeeone/anchorscad/blob/main/docs/EnablingMCP.md).
 
 For the modelling API alone, use `python -m pip install anchorscad-core`. The examples below use the Python rendering pipeline and need no external OpenSCAD installation.
 

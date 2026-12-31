@@ -16,4 +16,4 @@ lock_command = ["uv", "lock"]
 checks = [
     ["uv", "run", "--no-project", "--python", "3.12", "python", "scripts/check_release.py"],
 ]
-github_notes = "AnchorSCAD {tag} adds per-view lighting and backgrounds to the desktop viewer. Open Tools → Lighting to adjust brightness, set ambient colour, or position and isolate up to four directional lights. Settings persist across restarts and appear in PNG snapshots. This release also adds GLB support, component inspection, model and face normals, crease wireframes, and a compatibility fix for unsupported 3MF component transforms."
+github_notes = "AnchorSCAD {tag} includes the desktop viewer and MCP support in a standard installation. Run `python -m pip install --upgrade anchorscad`. MCP stays off at startup. To enable it for the current viewer, open Settings → Model Context Protocol. Existing [desktop] and [mcp] installation commands still work."

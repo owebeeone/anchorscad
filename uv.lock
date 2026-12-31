@@ -14,9 +14,10 @@ resolution-markers = [
 
 [[package]]
 name = "anchorscad"
-version = "0.1.6"
+version = "0.1.7"
 source = { editable = "." }
 dependencies = [
+    { name = "anchorscad-3mf" },
     { name = "anchorscad-core" },
     { name = "anchorscad-linear" },
     { name = "anchorscad-test-tools" },
@@ -26,39 +27,32 @@ dependencies = [
     { name = "debugpy" },
     { name = "dill" },
     { name = "frozendict" },
+    { name = "glial-py", extra = ["grip"] },
     { name = "graphviz" },
+    { name = "hershey-fonts" },
     { name = "lxml" },
     { name = "matplotlib" },
+    { name = "mcp" },
+    { name = "moderngl" },
     { name = "numpy" },
     { name = "numpy-stl" },
     { name = "pillow" },
+    { name = "pyrolyze-gryth", extra = ["qt6"] },
+    { name = "pyrolyze-qt6", extra = ["desktop"] },
     { name = "pythonopenscad" },
+    { name = "pywin32", marker = "sys_platform == 'win32'" },
     { name = "sortedcollections" },
     { name = "sortedcontainers" },
     { name = "svgelements" },
     { name = "svgpathtools" },
     { name = "to-3mf" },
     { name = "xdatatrees" },
-]
-
-[package.optional-dependencies]
-desktop = [
-    { name = "anchorscad-3mf" },
-    { name = "glial-py", extra = ["grip"] },
-    { name = "hershey-fonts" },
-    { name = "moderngl" },
-    { name = "pyrolyze-gryth", extra = ["qt6"] },
-    { name = "pyrolyze-qt6", extra = ["desktop"] },
     { name = "yidl-undoable" },
-]
-mcp = [
-    { name = "mcp" },
-    { name = "pywin32", marker = "sys_platform == 'win32'" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "anchorscad-3mf", marker = "extra == 'desktop'", specifier = ">=0.2.0" },
+    { name = "anchorscad-3mf", specifier = ">=0.2.0" },
     { name = "anchorscad-core", specifier = ">=0.4.1" },
     { name = "anchorscad-linear", specifier = ">=0.1.0" },
     { name = "anchorscad-test-tools", specifier = ">=0.1.0" },
@@ -68,29 +62,29 @@ requires-dist = [
     { name = "debugpy" },
     { name = "dill" },
     { name = "frozendict" },
-    { name = "glial-py", extras = ["grip"], marker = "extra == 'desktop'", specifier = ">=0.1.0,<0.2" },
+    { name = "glial-py", extras = ["grip"], specifier = ">=0.1.0,<0.2" },
     { name = "graphviz" },
-    { name = "hershey-fonts", marker = "extra == 'desktop'", specifier = ">=2.1.0" },
+    { name = "hershey-fonts", specifier = ">=2.1.0" },
     { name = "lxml" },
     { name = "matplotlib" },
-    { name = "mcp", marker = "extra == 'mcp'", specifier = ">=1.30,<2" },
-    { name = "moderngl", marker = "extra == 'desktop'", specifier = ">=5.12,<6" },
+    { name = "mcp", specifier = ">=1.30,<2" },
+    { name = "moderngl", specifier = ">=5.12,<6" },
     { name = "numpy" },
     { name = "numpy-stl" },
     { name = "pillow" },
-    { name = "pyrolyze-gryth", extras = ["qt6"], marker = "extra == 'desktop'", specifier = ">=0.1.4,<0.2" },
-    { name = "pyrolyze-qt6", extras = ["desktop"], marker = "extra == 'desktop'", specifier = ">=0.1.8,<0.2" },
+    { name = "pyrolyze-gryth", extras = ["qt6"], specifier = ">=0.1.4,<0.2" },
+    { name = "pyrolyze-qt6", extras = ["desktop"], specifier = ">=0.1.8,<0.2" },
     { name = "pythonopenscad", specifier = ">=2.4.0" },
-    { name = "pywin32", marker = "sys_platform == 'win32' and extra == 'mcp'", specifier = ">=310" },
+    { name = "pywin32", marker = "sys_platform == 'win32'", specifier = ">=310" },
     { name = "sortedcollections" },
     { name = "sortedcontainers" },
     { name = "svgelements" },
     { name = "svgpathtools" },
     { name = "to-3mf" },
     { name = "xdatatrees", specifier = ">=0.1.0" },
-    { name = "yidl-undoable", marker = "extra == 'desktop'", specifier = ">=0.1.3,<0.2" },
+    { name = "yidl-undoable", specifier = ">=0.1.3,<0.2" },
 ]
-provides-extras = ["mcp", "desktop"]
+provides-extras = ["desktop", "mcp"]
 
 [[package]]
 name = "anchorscad-3mf"

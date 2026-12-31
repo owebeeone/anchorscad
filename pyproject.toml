@@ -6,11 +6,11 @@ build-backend = "hatchling.build"
 
 [project]
 name = "anchorscad"
-version = "0.1.6"
+version = "0.1.7"
 authors = [
     { name = "Gianni Mariani", email = "gianni@mariani.ws" },
 ]
-description = "Parametric models in Python and an optional desktop viewer for AnchorSCAD, PythonOpenSCAD, 3MF and STL."
+description = "Parametric models in Python and a desktop viewer for AnchorSCAD, PythonOpenSCAD, 3MF and STL."
 readme = "README.md"
 license = "LGPL-2.1-or-later"
 license-files = ["LICENSE"]
@@ -42,11 +42,8 @@ dependencies = [
     "numpy-stl",
     "numpy",
     "to_3mf",
-]
-
-[project.optional-dependencies]
-mcp = ["mcp>=1.30,<2", "pywin32>=310; sys_platform == 'win32'"]
-desktop = [
+    "mcp>=1.30,<2",
+    "pywin32>=310; sys_platform == 'win32'",
     "anchorscad-3mf>=0.2.0",
     "hershey-fonts>=2.1.0",
     "moderngl>=5.12,<6",
@@ -55,6 +52,11 @@ desktop = [
     "glial-py[grip]>=0.1.0,<0.2",
     "yidl-undoable>=0.1.3,<0.2",
 ]
+
+# Keep pre-0.1.7 installation commands valid.
+[project.optional-dependencies]
+desktop = []
+mcp = []
 
 [project.scripts]
 anchorscad-mcp = "anchorscad_desktop.mcp_server:main"

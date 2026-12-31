@@ -17,7 +17,7 @@ SCAD is unsupported. Errors exit with status 2.
 
 ## Qt 6 desktop viewer
 
-Install with `python -m pip install "anchorscad[desktop]"`. From the repository root, run
+Install with `python -m pip install anchorscad`. From the repository root, run
 
 ```powershell
 anchorscad-desktop dev-docs/viewer-samples/Spindle.3mf

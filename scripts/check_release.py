@@ -64,8 +64,10 @@ def main():
                     raise ValueError("Distribution license mismatch")
         run("uvx", "--from", "twine==7.0.0", "twine", "check", "--strict", str(source), str(wheel))
         python = ("uv", "run", "--isolated", "--no-project", "--no-sources", "--python", "3.12")
-        run(*python, "--with", str(source), "python", "-I", "-c", "import anchorscad_desktop", cwd=out)
-        run(*python, "--with", f"{wheel}[desktop]", "--with", "pytest>=8,<10",
+        for archive in (source, wheel):
+            run(*python, "--with", str(archive), "python", "-I", "-c",
+                "import anchorscad_desktop, gryth_pyrolyze, pyrolyze_qt6, mcp", cwd=out)
+        run(*python, "--with", str(wheel), "--with", "pytest>=8,<10",
             "python", "-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider", *sorted((ROOT / "tests").glob("test_desktop_*.py")))
         if args.collect:
             dest = ROOT / "dist"

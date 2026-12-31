@@ -2,19 +2,10 @@
 
 AnchorSCAD registers its model and view tools with Gryth. Gryth provides
 the Settings switch, transport, discovery, theme tools and GRIP graph.
-The ordinary desktop works without the optional MCP SDK.
-
-This development checkout needs the matching local pyrolyze-gryth sources.
-The published 0.1.3 wheel predates the MCP API. In an isolated environment
-install both projects together, substituting your local checkout path.
-
-```sh
-uv pip install '.[desktop,mcp]' '/path/to/pyrolyze-gryth[qt6,mcp]'
-```
-
-For desktop-only development omit the mcp extra from both requirements.
-Update the minimum Gryth dependency and regenerate the release lockfile
-when the MCP-enabled Gryth version is published.
+A standard installation includes the MCP SDK. From the repository root,
+run `uv pip install .` in your development environment. Launching the desktop
+viewer leaves MCP disabled until you enable it in Settings. The dedicated
+MCP commands below explicitly start a session.
 
 ## Dedicated standard I/O viewer
 
