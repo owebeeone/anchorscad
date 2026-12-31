@@ -16,4 +16,4 @@ lock_command = ["uv", "lock"]
 checks = [
     ["uv", "run", "--no-project", "--python", "3.12", "python", "scripts/check_release.py"],
 ]
-github_notes = "AnchorSCAD {tag} adds opt-in MCP sessions, Python model reload with error reports, per-vertex mesh colours, depth-tested guides, shared display settings and click-to-deselect. Install the desktop and mcp extras together for remote viewer controls."
+github_notes = "AnchorSCAD {tag} adds per-view lighting and backgrounds to the desktop viewer. Open Tools → Lighting to adjust brightness, set ambient colour, or position and isolate up to four directional lights. Settings persist across restarts and appear in PNG snapshots. This release also adds GLB support, component inspection, model and face normals, crease wireframes, and a compatibility fix for unsupported 3MF component transforms."

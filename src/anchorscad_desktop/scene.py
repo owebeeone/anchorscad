@@ -98,7 +98,9 @@ def load_scene(filename):
     for obj in objects.values():
         if obj.components:
             for component in obj.components.entries:
-                if "transform" in dict(component.xdatatree_unused_xml_attributes or ()):
+                # Newer 3MF schemas expose transform as a declared attribute.
+                if (getattr(component, "transform", None) is not None
+                        or "transform" in dict(component.xdatatree_unused_xml_attributes or ())):
                     raise ValueError(f"Unsupported component transform in object {obj.id}")
 
     def material(obj):

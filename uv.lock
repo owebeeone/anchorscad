@@ -14,7 +14,7 @@ resolution-markers = [
 
 [[package]]
 name = "anchorscad"
-version = "0.1.5"
+version = "0.1.6"
 source = { editable = "." }
 dependencies = [
     { name = "anchorscad-core" },
@@ -78,8 +78,8 @@ requires-dist = [
     { name = "numpy" },
     { name = "numpy-stl" },
     { name = "pillow" },
-    { name = "pyrolyze-gryth", extras = ["qt6"], marker = "extra == 'desktop'", specifier = ">=0.1.3,<0.2" },
-    { name = "pyrolyze-qt6", extras = ["desktop"], marker = "extra == 'desktop'", specifier = ">=0.1.7,<0.2" },
+    { name = "pyrolyze-gryth", extras = ["qt6"], marker = "extra == 'desktop'", specifier = ">=0.1.4,<0.2" },
+    { name = "pyrolyze-qt6", extras = ["desktop"], marker = "extra == 'desktop'", specifier = ">=0.1.8,<0.2" },
     { name = "pythonopenscad", specifier = ">=2.4.0" },
     { name = "pywin32", marker = "sys_platform == 'win32' and extra == 'mcp'", specifier = ">=310" },
     { name = "sortedcollections" },
@@ -1788,21 +1788,21 @@ wheels = [
 
 [[package]]
 name = "pyrolyze"
-version = "0.1.6"
+version = "0.1.7"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "compat-sentinel" },
     { name = "frozendict" },
     { name = "yidl-lifecycle" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/fb/f9/240ff247251113ae665903ae9fa16bcf0286c8468f2da114406703549782/pyrolyze-0.1.6.tar.gz", hash = "sha256:152792414cbaecc36a253f70431b18d14174ec93e57f7e198daa6b2825582d27", size = 293723, upload-time = "2026-12-22T13:27:09.342Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/01/1c/7a0e0ee9b1d617dfcb00e4a4e38a9b0899d1cc1b5fef62da825edf8936c4/pyrolyze-0.1.7.tar.gz", hash = "sha256:eeaa68c33115deda781316fc30fa1bce1608447bcaaa8eb2c3e1c7bebefa42f1", size = 296065, upload-time = "2026-12-30T14:44:59.413Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/73/e9/ef69ce970382f1d30323fb24a505705424034e3c2a1599c909fb17d9558a/pyrolyze-0.1.6-py3-none-any.whl", hash = "sha256:d5e5491f6cf4cc1259a2ba0b27ef15d24710f70493f73c9f1aad08dadc6053de", size = 342172, upload-time = "2026-12-22T13:27:07.986Z" },
+    { url = "https://files.pythonhosted.org/packages/60/8f/8325241dbb476906e0aeeb22ce3b00f14a9ba2014e3cc185c3aa8118fd6d/pyrolyze-0.1.7-py3-none-any.whl", hash = "sha256:59e03298439e71e2fab4dd00069036c5b92fcb3e1d56ed29ec8c17cbaeba2e14", size = 344590, upload-time = "2026-12-30T14:44:58.029Z" },
 ]
 
 [[package]]
 name = "pyrolyze-gryth"
-version = "0.1.3"
+version = "0.1.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "grip-core-py" },
@@ -1810,9 +1810,9 @@ dependencies = [
     { name = "pillow" },
     { name = "pyrolyze" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/8d/ee/0d327c02bb0f06671ff3f304c3b2331d8642f5dd269664dfba7dcf6afd1b/pyrolyze_gryth-0.1.3.tar.gz", hash = "sha256:b709cafa582cc62daf6a637fa04a15a6d189728fb88cefc2e5f073bfcc1d5dc1", size = 84285, upload-time = "2026-12-23T16:42:47.36Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/1a/f8/548b40aa06fd6b2b1bde4425ff92895175da73541b40fe2b8b83fa0b6886/pyrolyze_gryth-0.1.4.tar.gz", hash = "sha256:dd6f7714cfd7d73287cd30f62c0177fe050c84c91517482bac6a53f0e98bb262", size = 109382, upload-time = "2026-12-30T16:29:28.718Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/0e/ce/95472eca6e6aef80808fec557c85907b30b04d5c59a32c33cd1bb57b9553/pyrolyze_gryth-0.1.3-py3-none-any.whl", hash = "sha256:bd6cbb3135b6636a80330405bc80018c9124a791ed89e55f2be62f1d34a54139", size = 42498, upload-time = "2026-12-23T16:42:46.158Z" },
+    { url = "https://files.pythonhosted.org/packages/9d/66/63ef080205606b3183f7a944b0f6df73d3fd8195e592c35cef772de20c41/pyrolyze_gryth-0.1.4-py3-none-any.whl", hash = "sha256:1266d91520bd4989bb42bb3b559d8377d07d60311e38fc042b9b12263b3790f0", size = 55441, upload-time = "2026-12-30T16:29:27.695Z" },
 ]
 
 [package.optional-dependencies]
@@ -1822,16 +1822,16 @@ qt6 = [
 
 [[package]]
 name = "pyrolyze-qt6"
-version = "0.1.7"
+version = "0.1.8"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "frozendict" },
     { name = "pyrolyze" },
     { name = "pyside6" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/2c/2e/7131f8434e123d6beed163355d0402f0a4541f5aea1413b542c0a9ffe98c/pyrolyze_qt6-0.1.7.tar.gz", hash = "sha256:6ea18ee4f11ff04c83ac2960b8199d37037156dd078a5255ca3e6d3adedd2861", size = 534255, upload-time = "2026-12-23T15:12:10.512Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/dd/09/e6da948e700ba2a86d8b732811f26cbcd9969b8870cf1c033ea91ef736d8/pyrolyze_qt6-0.1.8.tar.gz", hash = "sha256:e6b55b1f76deefaddba90333f5b20c5df4a8df4ccd249ecafdeb08a13e08f6f6", size = 558535, upload-time = "2026-12-30T16:14:51.18Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8c/51/55bf10479bfbe4468cbeebde9418c195d76f522fab8652c87397abaeb69c/pyrolyze_qt6-0.1.7-py3-none-any.whl", hash = "sha256:4c29503bd98ad3e78d2384b579de926ee3d0231a4f36c37e09203e3093dc5e2f", size = 496662, upload-time = "2026-12-23T15:12:08.863Z" },
+    { url = "https://files.pythonhosted.org/packages/3f/ea/0110e1f4f1ad35cd1b41e8968e146a9ac1a3dbc4206aba5e85bd181be286/pyrolyze_qt6-0.1.8-py3-none-any.whl", hash = "sha256:b4a962094dfee47fd22a38cded5b47efcf1d1a9f9af2696c57d9a641adc152d4", size = 513561, upload-time = "2026-12-30T16:14:49.769Z" },
 ]
 
 [package.optional-dependencies]
