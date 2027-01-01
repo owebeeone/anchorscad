@@ -112,13 +112,14 @@ def test_mcp_desktop(tmp_path):
     asyncio.run(asyncio.wait_for(exercise(), timeout=50))
 
 
-def test_async_http_discovery(tmp_path):
+@pytest.mark.parametrize("desktop_cli", [False, True], ids=["dedicated", "desktop"])
+def test_async_http_discovery(tmp_path, desktop_cli):
     pytest.importorskip("mcp")
     import httpx
     import secrets
     from mcp import ClientSession
     from mcp.client.streamable_http import streamable_http_client
-    from gryth_pyrolyze.mcp_registry import discover
+    from gryth_pyrolyze.mcp_registry import discover, local_token
 
     sample = Path(__file__).parents[1] / "dev-docs/viewer-samples/Spindle.3mf"
     folder = tmp_path / "custom discovery"
@@ -128,6 +129,13 @@ def test_async_http_discovery(tmp_path):
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen", ANCHORSCAD_MCP_TOKEN=token,
                USERPROFILE=str(tmp_path), HOME=str(tmp_path))
     cli = (sys.executable, "-m", "anchorscad_desktop.mcp_server")
+    if desktop_cli:
+        env.pop("ANCHORSCAD_MCP_TOKEN")
+        launch = "from anchorscad_desktop.desktop import main; main()"
+        flags = ("--mcp", "--state-dir", str(tmp_path / "desktop state"))
+    else:
+        launch = "import runpy; runpy.run_module('anchorscad_desktop.mcp_server', run_name='__main__')"
+        flags = ("--http", "--trust-model", str(trusted))
 
     async def scan(name):
         scanner = await asyncio.create_subprocess_exec(
@@ -140,9 +148,8 @@ def test_async_http_discovery(tmp_path):
     async def exercise():
         proc = await asyncio.create_subprocess_exec(
             # Windows venv launchers can start the actual interpreter as a child.
-            sys.executable, "-c", "import os, runpy; print(os.getpid(), flush=True); "
-            "runpy.run_module('anchorscad_desktop.mcp_server', run_name='__main__')",
-            "--http", "--trust-model", str(trusted), "--discovery-dir", str(folder),
+            sys.executable, "-c", "import os; print(os.getpid(), flush=True); " + launch,
+            *flags, "--discovery-dir", str(folder),
             "--instance-name", "Gear assembly", str(sample), env=env, stdout=asyncio.subprocess.PIPE)
         try:
             for _ in range(200):
@@ -158,13 +165,14 @@ def test_async_http_discovery(tmp_path):
             assert await scan("Gear assembly") == entries
             assert not (tmp_path / ".anchorscad/viewers").exists()
             assert not any("token" in field or "secret" in field for field in entry)
-            if token in json.dumps(entries):
+            credential = local_token(folder, entry["instance_id"]) if desktop_cli else token
+            if credential in json.dumps(entries):
                 pytest.fail("Viewer listing contains a credential")
             endpoint = entry["endpoint"]
             assert endpoint.startswith("http://127.0.0.1:")
             async with httpx.AsyncClient(trust_env=False) as client:
                 assert (await client.get(endpoint)).status_code == 401
-                client.headers.update({"Authorization": "Bearer " + token})
+                client.headers.update({"Authorization": "Bearer " + credential})
                 assert (await client.get(endpoint, headers={"Origin": "https://example.org"})).status_code == 403
                 async with streamable_http_client(endpoint, http_client=client) as (r, w, _):
                     async with ClientSession(r, w) as session:
@@ -177,12 +185,15 @@ def test_async_http_discovery(tmp_path):
                         assert not changed.isError and changed.structuredContent["id"] == "solar"
                         current = await session.call_tool("get_theme")
                         assert current.structuredContent == changed.structuredContent
-                        opened = await session.call_tool("open_trusted_model")
-                        assert not opened.isError, opened.content
-                        assert any(row["file"] == "Coupling.py" and row["views"]
-                                   for row in opened.structuredContent["result"])
-                        trusted.write_text("# changed")
-                        assert (await session.call_tool("open_trusted_model")).isError
+                        if desktop_cli:
+                            assert "open_trusted_model" not in {t.name for t in (await session.list_tools()).tools}
+                        else:
+                            opened = await session.call_tool("open_trusted_model")
+                            assert not opened.isError, opened.content
+                            assert any(row["file"] == "Coupling.py" and row["views"]
+                                       for row in opened.structuredContent["result"])
+                            trusted.write_text("# changed")
+                            assert (await session.call_tool("open_trusted_model")).isError
         finally:
             if proc.returncode is None:
                 proc.kill()
@@ -300,3 +311,70 @@ with desktop(Path(sys.argv[2]), directory=directory, discovery_dir=folder,
 """
     sample = Path(__file__).parents[1] / "dev-docs/viewer-samples/Spindle.3mf"
     subprocess.run([sys.executable, "-c", script, str(tmp_path), str(sample)], check=True, timeout=30)
+
+
+def test_workspace_controls(tmp_path):
+    pytest.importorskip("gryth_pyrolyze.mcp_workspace")
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    sample = Path(__file__).parents[1] / "dev-docs/viewer-samples/Spindle.3mf"
+    params = StdioServerParameters(command=sys.executable,
+        args=["-m", "anchorscad_desktop.mcp_server", str(sample), "--state-dir", str(tmp_path)],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
+
+    async def exercise():
+        async with stdio_client(params) as streams, ClientSession(*streams) as client:
+            await client.initialize()
+
+            async def call(name, **args):
+                result = await client.call_tool(name, args)
+                assert not result.isError, result.content
+                data = result.structuredContent
+                return data.get("result", data)
+
+            async def wait_button(tab, key):
+                for _ in range(35):
+                    rows = await call("list_buttons", tab_id=tab)
+                    if any(b["id"] == key and b["enabled"] for b in rows):
+                        return
+                    await asyncio.sleep(.05)
+                raise AssertionError((key, rows))
+
+            async def snapshot(**args):
+                for _ in range(25):
+                    result = await client.call_tool("capture_window", args)
+                    if not result.isError:
+                        assert base64.b64decode(result.content[0].data).startswith(b"\x89PNG")
+                        return
+                    await asyncio.sleep(.05)
+                raise AssertionError(result.content)
+
+            layout = await call("inspect_workspace")
+            tab = layout["active"]
+            assert layout["tabs"][0]["context"] == (await call("list_models"))[0]["views"][0]
+            await snapshot()
+            await wait_button(tab, "assembly.tools")
+            assert (await client.call_tool("press_button", dict(tab_id=tab, button_id="assembly.open"))).isError
+            if not any(b["id"] == "assembly.lighting" for b in await call("list_buttons", tab_id=tab)):
+                await call("press_button", tab_id=tab, button_id="assembly.tools")
+            await wait_button(tab, "assembly.lighting")
+            await call("press_button", tab_id=tab, button_id="assembly.lighting")
+            state = await call("inspect_workspace")
+            panel = next(t["tab_id"] for t in state["tabs"] if t["tool"].endswith(".lighting"))
+            assert next(t["context"] for t in state["tabs"] if t["tab_id"] == panel) == layout["tabs"][0]["context"]
+            await wait_button(panel, "assembly.add-light")
+            await call("press_button", tab_id=panel, button_id="assembly.add-light")
+            await wait_button(panel, "assembly.remove-light-2")
+            state = await call("manage_tab", tab_id=panel, action="detach")
+            assert state["floating"][0]["tab_id"] == panel
+            await snapshot(tab_id=panel)
+            assert (await client.call_tool("manage_tab", dict(tab_id=panel, action="dock",
+                                                             revision=layout["revision"]))).isError
+            assert not (await call("manage_tab", tab_id=panel, action="dock"))["floating"]
+            await call("manage_tab", tab_id=panel, action="move", region="main")
+            state = await call("manage_tab", tab_id=panel, action="split", region="main", edge="below")
+            assert len([r for r in state["regions"] if r["tabs"]]) == 2
+            assert (await call("manage_tab", tab_id=tab, action="focus"))["active"] == tab
+
+    asyncio.run(asyncio.wait_for(exercise(), timeout=45))

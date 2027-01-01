@@ -23,7 +23,8 @@ def viewer_config(file, discovery_dir, instance_name):
         name="AnchorSCAD", directory=discovery_directory(discovery_dir),
         instance_name=file.stem if instance_name is None else instance_name,
         extra="AnchorSCAD", help_url=MCP_HELP, label="Enable MCP for this viewer",
-        scope="Connected clients can inspect models, capture images, change views and themes, "
+        scope="Connected clients can inspect models, capture model and window images, arrange tabs, "
+              "press supported viewer buttons, change views and themes, "
               "use undo and open meshes from the initial model folder.",
     )
 

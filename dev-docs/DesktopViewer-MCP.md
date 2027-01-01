@@ -4,7 +4,7 @@ AnchorSCAD registers its model and view tools with Gryth. Gryth provides
 the Settings switch, transport, discovery, theme tools and GRIP graph.
 A standard installation includes the MCP SDK. From the repository root,
 run `uv pip install .` in your development environment. Launching the desktop
-viewer leaves MCP disabled until you enable it in Settings. The dedicated
+viewer leaves MCP disabled unless you pass `--mcp` or enable it in Settings. The dedicated
 MCP commands below explicitly start a session.
 
 ## Dedicated standard I/O viewer
@@ -57,7 +57,13 @@ anchorscad-desktop --discovery-dir ./viewers --instance-name "Bench A" Spindle.3
 ```
 
 In Settings, select **Model Context Protocol → Enable MCP for this viewer**.
-The switch starts off each launch. Switching it off stops the HTTP listener
+To start with MCP enabled, add `--mcp` to the desktop command instead.
+
+```sh
+anchorscad-desktop --mcp --discovery-dir ./viewers --instance-name "Bench A" Spindle.3mf
+```
+
+Without the flag, the switch starts off. Switching it off stops the HTTP listener
 and removes the registration without closing the desktop. Switching it on
 again creates a new runtime instance ID. In a standard I/O session the
 switch pauses tool access while keeping the transport connected.
@@ -82,7 +88,7 @@ runtime ID and process, verify the expected loopback endpoint and recheck
 discovery immediately before connecting. Never send credentials to an
 untrusted address.
 
-When Settings starts HTTP without a launch token, Gryth generates a
+When Settings or `--mcp` starts HTTP without a launch token, Gryth generates a
 per-session credential. After verifying the registration, a trusted
 same-user client can use `gryth_pyrolyze.mcp_registry.local_token(directory, instance_id)`
 with the same discovery directory. Windows uses DPAPI and Unix restricts
@@ -99,3 +105,28 @@ a view ID and revision to duplicate a model view first. This preserves
 its initial camera and display settings and respects existing sharing.
 Layout operations move tabs and are separate from model undo history.
 Use `detach_view` and `dock_view` with a view ID and revision to float a viewer or return it to its home pane.
+
+## Inspect and operate the desktop
+
+With Gryth's workspace extension installed, use these tools on the same
+authenticated connection as the model tools. Check the MCP tool list for
+availability. Earlier Gryth packages such as 0.1.4 lack this extension.
+
+- `inspect_workspace` returns the docking tree, active tab, selected tab per
+  region, floating tabs and their home regions. A model tab and its associated
+  panels share a `context` containing the view ID and model revision.
+- `manage_tab` takes a numeric `tab_id` and an action. Use `focus`, `detach` or
+  `dock` directly. Supply a destination `region` for `move` or `split`. A split
+  also needs an `edge` of `left`, `right`, `above` or `below`. Pass the workspace
+  revision to reject stale layout edits. Dock floating tabs before moving them.
+- `capture_window` returns a PNG of the viewer with its controls. Omit
+  `tab_id` for the main window or pass a floating tab ID for its window.
+  Use `capture_view` for the model alone. Images can include filenames and
+  other visible information in the application window.
+- `list_buttons` takes a selected or floating tab ID. Use `press_button` with
+  the same `tab_id` and a returned `button_id`. For example, expand
+  `assembly.tools` if necessary, press `assembly.lighting`, then inspect the
+  workspace and press `assembly.add-light` on the new panel. Query again
+  after each action to allow UI updates. Only approved viewer, display and
+  lighting controls are available. File pickers, execution and permissions
+  remain under local control.

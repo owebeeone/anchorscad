@@ -77,6 +77,8 @@ def main(argv=None):
 
     parser = input_parser(__doc__)
     parser.add_argument("--python", "--venv", help="trusted Python executable or venv directory")
+    parser.add_argument("--mcp", action="store_true",
+                        help="Start authenticated loopback MCP for this viewer at launch (default off)")
     discovery_arguments(parser)
     args = parser.parse_args(argv)
     identify_app()
@@ -85,6 +87,8 @@ def main(argv=None):
         with desktop(args.filename, args.model, args.state_dir, python=args.python,
                      trust_python=args.trust_python, mcp_token=token,
                      discovery_dir=args.discovery_dir, instance_name=args.instance_name) as (desk, root):
+            if args.mcp and not desk.mcp.start():
+                parser.error(desk.mcp.status.get()[2])
             desk.host.module.run(root, desk.host, None)
     except ModuleNotFoundError as exc:
         parser.error(f"Missing desktop dependency {exc.name}. See DesktopViewer-Discovery.md.")

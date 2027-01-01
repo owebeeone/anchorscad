@@ -20,6 +20,20 @@ Connected clients can inspect models, capture images, change views and themes,
 use undo and open meshes from the initial model's folder. Turn the switch off
 to stop access.
 
+## Start the viewer with MCP enabled
+
+Pass `--mcp` to start the same local server at launch. Give the viewer a name
+so your client can find it. In another terminal, list the matching sessions.
+
+```sh
+anchorscad-desktop --mcp --instance-name "Bench A" model.3mf
+anchorscad-mcp --list-viewers --instance-name "Bench A" --json
+```
+
+The viewer generates a session credential unless you supply
+`ANCHORSCAD_MCP_TOKEN` in its environment. The flag applies only to this
+launch. You can stop the server from Settings without closing the model.
+
 ## Connect a client
 
 See [the MCP guide](../dev-docs/DesktopViewer-MCP.md) for client configuration,

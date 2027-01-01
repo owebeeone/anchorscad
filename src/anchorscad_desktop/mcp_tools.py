@@ -1,5 +1,6 @@
 """AnchorSCAD tools installed in a Gryth MCP session, only when enabled."""
 from dataclasses import asdict, replace
+from importlib.util import find_spec
 from io import BytesIO
 from pathlib import Path
 import sys
@@ -40,7 +41,7 @@ def mesh_path(folder, name):
 
 
 def install(server, desk, ui, *, folder, trusted_model):
-    """Register only CAD operations. Gryth dispatches ui callbacks on the desktop thread."""
+    """Register CAD and supported workspace operations. Gryth dispatches ui callbacks on the desktop thread."""
     def views():
         for source in desk.files.values():
             for token, (view, _) in source.loaded.items():
@@ -50,6 +51,11 @@ def install(server, desk, ui, *, folder, trusted_model):
 
     def identity(view):
         return dict(view_id=str(view.record.node_id), revision=view.scene.revision)
+
+    # Older Gryth releases still provide the original model tools.
+    if find_spec("gryth_pyrolyze.mcp_workspace") is not None:
+        from .mcp_workspace import register
+        register(server, desk, ui, views, identity)
 
     def resolve(view_id, revision):
         for _, _, view in views():
