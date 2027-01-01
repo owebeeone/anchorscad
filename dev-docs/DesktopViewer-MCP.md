@@ -108,9 +108,8 @@ Use `detach_view` and `dock_view` with a view ID and revision to float a viewer 
 
 ## Inspect and operate the desktop
 
-With Gryth's workspace extension installed, use these tools on the same
-authenticated connection as the model tools. Check the MCP tool list for
-availability. Earlier Gryth packages such as 0.1.4 lack this extension.
+AnchorSCAD 0.1.8 requires PyRolyze Gryth 0.1.5 or later and registers the
+workspace tools on the same authenticated connection as the model tools.
 
 - `inspect_workspace` returns the docking tree, active tab, selected tab per
   region, floating tabs and their home regions. A model tab and its associated

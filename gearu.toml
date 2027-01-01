@@ -16,4 +16,10 @@ lock_command = ["uv", "lock"]
 checks = [
     ["uv", "run", "--no-project", "--python", "3.12", "python", "scripts/check_release.py"],
 ]
-github_notes = "AnchorSCAD {tag} includes the desktop viewer and MCP support in a standard installation. Run `python -m pip install --upgrade anchorscad`. MCP stays off at startup. To enable it for the current viewer, open Settings → Model Context Protocol. Existing [desktop] and [mcp] installation commands still work."
+github_notes = """
+AnchorSCAD {tag} requires PyRolyze Gryth 0.1.5 or later and adds opt-in desktop automation.
+
+Start a named viewer with `anchorscad-desktop --mcp --instance-name "Bench A" model.3mf`. MCP remains off on ordinary launches.
+
+Connected clients can inspect the docking layout, move and split tabs, capture viewer windows and invoke approved buttons. See the [MCP guide](https://github.com/owebeeone/anchorscad/blob/{tag}/dev-docs/DesktopViewer-MCP.md).
+"""

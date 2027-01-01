@@ -14,7 +14,7 @@ resolution-markers = [
 
 [[package]]
 name = "anchorscad"
-version = "0.1.7"
+version = "0.1.8"
 source = { editable = "." }
 dependencies = [
     { name = "anchorscad-3mf" },
@@ -72,7 +72,7 @@ requires-dist = [
     { name = "numpy" },
     { name = "numpy-stl" },
     { name = "pillow" },
-    { name = "pyrolyze-gryth", extras = ["qt6"], specifier = ">=0.1.4,<0.2" },
+    { name = "pyrolyze-gryth", extras = ["qt6"], specifier = ">=0.1.5,<0.2" },
     { name = "pyrolyze-qt6", extras = ["desktop"], specifier = ">=0.1.8,<0.2" },
     { name = "pythonopenscad", specifier = ">=2.4.0" },
     { name = "pywin32", marker = "sys_platform == 'win32'", specifier = ">=310" },
@@ -1796,7 +1796,7 @@ wheels = [
 
 [[package]]
 name = "pyrolyze-gryth"
-version = "0.1.4"
+version = "0.1.5"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "grip-core-py" },
@@ -1804,9 +1804,9 @@ dependencies = [
     { name = "pillow" },
     { name = "pyrolyze" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/1a/f8/548b40aa06fd6b2b1bde4425ff92895175da73541b40fe2b8b83fa0b6886/pyrolyze_gryth-0.1.4.tar.gz", hash = "sha256:dd6f7714cfd7d73287cd30f62c0177fe050c84c91517482bac6a53f0e98bb262", size = 109382, upload-time = "2026-12-30T16:29:28.718Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/39/9b/173911b0eb760d8ae348780f4f1b075486f45823c83e8307ca30d962f9a7/pyrolyze_gryth-0.1.5.tar.gz", hash = "sha256:71d237db6facf7c64b7690a8eb652df1e37de6399f9ee933e323ca2a5413db26", size = 112009, upload-time = "2027-01-01T01:22:28.446Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/9d/66/63ef080205606b3183f7a944b0f6df73d3fd8195e592c35cef772de20c41/pyrolyze_gryth-0.1.4-py3-none-any.whl", hash = "sha256:1266d91520bd4989bb42bb3b559d8377d07d60311e38fc042b9b12263b3790f0", size = 55441, upload-time = "2026-12-30T16:29:27.695Z" },
+    { url = "https://files.pythonhosted.org/packages/09/08/7494acfc623391d5e904663446dc8ac8ea0c0ba39c4f3fd8f38911817a88/pyrolyze_gryth-0.1.5-py3-none-any.whl", hash = "sha256:3fcd636632f6077e77cbb16a7ff5d20516040093d6f2397e53d23f1165a6a68a", size = 57737, upload-time = "2027-01-01T01:22:26.768Z" },
 ]
 
 [package.optional-dependencies]

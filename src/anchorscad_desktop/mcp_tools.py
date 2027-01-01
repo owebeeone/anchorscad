@@ -1,6 +1,5 @@
 """AnchorSCAD tools installed in a Gryth MCP session, only when enabled."""
 from dataclasses import asdict, replace
-from importlib.util import find_spec
 from io import BytesIO
 from pathlib import Path
 import sys
@@ -10,6 +9,7 @@ from mcp.server.fastmcp import Image
 from pydantic import BaseModel, ConfigDict, Field
 
 from .discovery import MESH_SUFFIXES
+from .mcp_workspace import register as register_workspace
 
 
 class ViewTarget(BaseModel):
@@ -52,10 +52,7 @@ def install(server, desk, ui, *, folder, trusted_model):
     def identity(view):
         return dict(view_id=str(view.record.node_id), revision=view.scene.revision)
 
-    # Older Gryth releases still provide the original model tools.
-    if find_spec("gryth_pyrolyze.mcp_workspace") is not None:
-        from .mcp_workspace import register
-        register(server, desk, ui, views, identity)
+    register_workspace(server, desk, ui, views, identity)
 
     def resolve(view_id, revision):
         for _, _, view in views():

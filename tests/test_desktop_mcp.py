@@ -314,7 +314,6 @@ with desktop(Path(sys.argv[2]), directory=directory, discovery_dir=folder,
 
 
 def test_workspace_controls(tmp_path):
-    pytest.importorskip("gryth_pyrolyze.mcp_workspace")
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 

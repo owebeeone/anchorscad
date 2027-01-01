@@ -16,7 +16,7 @@ python -m pip install anchorscad
 
 The viewer requires a graphical session and **OpenGL 3.3**. Open a model with `anchorscad-desktop model.3mf`.
 
-**MCP is off by default.** To connect an AI client, open **Settings → Model Context Protocol** and select **Enable MCP for this viewer**. See the [MCP setup guide](https://github.com/owebeeone/anchorscad/blob/main/docs/EnablingMCP.md).
+**MCP is off by default.** To connect an AI client, open **Settings → Model Context Protocol** and select **Enable MCP for this viewer**. You can also start a named session with `anchorscad-desktop --mcp --instance-name "Bench A" model.3mf`. See the [MCP setup guide](https://github.com/owebeeone/anchorscad/blob/main/docs/EnablingMCP.md).
 
 For the modelling API alone, use `python -m pip install anchorscad-core`. The examples below use the Python rendering pipeline and need no external OpenSCAD installation.
 
